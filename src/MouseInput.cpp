@@ -23,7 +23,16 @@ void MouseInput::MoveFromStick(float stickX, float stickY, bool precisionMode) {
     MoveRelative(dx, dy);
 }
 
-void MouseInput::UpdateButtons(bool leftDown, bool rightDown) {
+void MouseInput::UpdateButtons(bool leftDown, bool rightDown, bool middleDown) {
+    // Middle button (right stick click): autoscroll in browsers, open links in a new tab.
+    if (middleDown && !middleHeld_) {
+        SendMouseFlags(MOUSEEVENTF_MIDDLEDOWN);
+        middleHeld_ = true;
+    } else if (!middleDown && middleHeld_) {
+        SendMouseFlags(MOUSEEVENTF_MIDDLEUP);
+        middleHeld_ = false;
+    }
+
     if (leftDown && !leftHeld_) {
         SendMouseFlags(MOUSEEVENTF_LEFTDOWN);
         leftHeld_ = true;
@@ -49,6 +58,10 @@ void MouseInput::ReleaseAll() {
     if (rightHeld_) {
         SendMouseFlags(MOUSEEVENTF_RIGHTUP);
         rightHeld_ = false;
+    }
+    if (middleHeld_) {
+        SendMouseFlags(MOUSEEVENTF_MIDDLEUP);
+        middleHeld_ = false;
     }
 }
 

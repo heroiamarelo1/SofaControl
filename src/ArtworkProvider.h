@@ -67,6 +67,7 @@ private:
     std::vector<std::wstring> CandidateUrls(const ArtRequest& request);
     int FindSteamGridDbGame(const ArtRequest& request, const std::wstring& steamAppId);
     std::vector<std::wstring> SteamGridDbUrls(int gameId, ArtKind kind);
+    std::vector<std::wstring> WebsiteIconUrls(const std::wstring& pageUrl);
     std::shared_ptr<const IconImage> FetchImage(const std::wstring& url, ArtKind kind);
     void LoadIndex();
     void SaveIndex();

@@ -4,6 +4,7 @@
 
 #include <Windows.h>
 #include <dbghelp.h>
+#include <shlwapi.h>
 
 #include <algorithm>
 #include <cwctype>
@@ -299,8 +300,17 @@ std::wstring GameClassifier::AppWatchFolder(const std::wstring& resolvedTarget, 
         GetWindowsDirectoryW(windowsDir, MAX_PATH);
         return ToLower(std::wstring(windowsDir) + L"\\");
     }
+    if (StartsWith(target, L"http://") || StartsWith(target, L"https://")) {
+        // Web page: whatever the default browser is.
+        wchar_t browser[MAX_PATH]{};
+        DWORD size = ARRAYSIZE(browser);
+        if (SUCCEEDED(AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, L"https", L"open", browser, &size))) {
+            return ParentDir(ToLower(browser));
+        }
+        return {};
+    }
     if (target.find(L"://") != std::wstring::npos || target.find(L':') == target.size() - 1) {
-        return {};  // web link / protocol: we can't tell which app handles it
+        return {};  // other protocols: we can't tell which app handles it
     }
     if (FileExists(target)) {
         return ParentDir(target);

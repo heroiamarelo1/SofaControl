@@ -7,7 +7,13 @@
 class KeyboardInput {
 public:
     void TapVirtualKey(WORD virtualKey, bool shiftHeld = false);
+    // Types `character` (upper-cased when shiftHeld). Uses the matching key when
+    // the current layout has it with at most Shift; otherwise (AltGr symbols such
+    // as @ or € on many layouts, accented letters behind dead keys) it sends the
+    // character itself as Unicode.
     void TypeCharacter(wchar_t character, bool shiftHeld);
+    void TypeUnicode(wchar_t character);
+    static wchar_t ToUpper(wchar_t character);  // locale-aware (á -> Á)
     void TapCombo(WORD modifierKey, WORD virtualKey);
     void ModifierDown(WORD virtualKey);
     void ModifierUp(WORD virtualKey);

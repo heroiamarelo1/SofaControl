@@ -50,6 +50,7 @@ private:
         Enter,
         Space,
         Shift,
+        Page,  // switches to another page (letters / symbols / accents)
     };
 
     enum class NavigationFinger {
@@ -62,7 +63,12 @@ private:
         wchar_t character = L'\0';
         KeyKind kind = KeyKind::Empty;
         int colSpan = 1;
+        int page = 0;  // target page for KeyKind::Page
     };
+
+    static constexpr int kPageLetters = 0;
+    static constexpr int kPageSymbols = 1;
+    static constexpr int kPageAccents = 2;
 
     static constexpr int kGridRows = 6;
     static constexpr int kGridCols = 10;
@@ -79,6 +85,7 @@ private:
 
     bool isOpen_ = false;
     bool shiftActive_ = false;
+    int page_ = kPageLetters;
     int leftSelectedRow_ = 0;
     int leftSelectedCol_ = 0;
     int rightSelectedRow_ = 0;
@@ -101,7 +108,7 @@ private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
-    void BuildLayout();
+    void BuildLayout(int page);
     void ShowBelowCursor();
     void ShowBelowRect(const RECT& anchorRect, int gapPixels);
     void ResetOpenState();

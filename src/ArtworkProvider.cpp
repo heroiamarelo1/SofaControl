@@ -196,8 +196,23 @@ std::shared_ptr<const IconImage> Decode(const std::string& data, UINT maxSide) {
     if (FAILED(factory->CreateStream(&stream)) ||
         FAILED(stream->InitializeFromMemory(reinterpret_cast<BYTE*>(const_cast<char*>(data.data())),
                                             static_cast<DWORD>(data.size()))) ||
-        FAILED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnLoad, &decoder)) ||
-        FAILED(decoder->GetFrame(0, &frame))) {
+        FAILED(factory->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnLoad, &decoder))) {
+        return nullptr;
+    }
+    // .ico files hold several sizes: use the largest, not the first (often 16 px).
+    UINT frames = 1;
+    decoder->GetFrameCount(&frames);
+    UINT bestArea = 0;
+    for (UINT i = 0; i < frames && i < 16; ++i) {
+        ComPtr<IWICBitmapFrameDecode> candidate;
+        UINT cw = 0, ch = 0;
+        if (SUCCEEDED(decoder->GetFrame(i, &candidate)) && SUCCEEDED(candidate->GetSize(&cw, &ch)) &&
+            cw * ch > bestArea) {
+            bestArea = cw * ch;
+            frame = candidate;
+        }
+    }
+    if (!frame) {
         return nullptr;
     }
 
@@ -372,6 +387,16 @@ ArtResult ArtworkProvider::Process(const ArtRequest& request) {
 
 std::vector<std::wstring> ArtworkProvider::CandidateUrls(const ArtRequest& request) {
     std::vector<std::wstring> urls;
+
+    // Websites: the site's own icons, straight from the site (no third party).
+    const std::wstring lowerTarget = [&]() {
+        std::wstring t = request.target;
+        std::transform(t.begin(), t.end(), t.begin(), [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+        return t;
+    }();
+    if (lowerTarget.rfind(L"http://", 0) == 0 || lowerTarget.rfind(L"https://", 0) == 0) {
+        return request.kind == ArtKind::Icon ? WebsiteIconUrls(request.target) : urls;
+    }
     const std::wstring steamAppId = SteamAppId(request.target);
 
     // Steam's own art first for Steam games (no key needed).
@@ -393,6 +418,106 @@ std::vector<std::wstring> ArtworkProvider::CandidateUrls(const ArtRequest& reque
             urls.push_back(url);
         }
     }
+    return urls;
+}
+
+std::vector<std::wstring> ArtworkProvider::WebsiteIconUrls(const std::wstring& pageUrl) {
+    const size_t hostEnd = pageUrl.find_first_of(L"/?#", pageUrl.find(L"://") + 3);
+    const std::wstring origin = pageUrl.substr(0, hostEnd);
+    const std::wstring scheme = pageUrl.substr(0, pageUrl.find(L"://"));
+    const std::wstring listKey = L"site:" + origin;
+    if (const auto found = urlLists_.find(listKey); found != urlLists_.end()) {
+        return found->second;
+    }
+
+    // Icons the page itself declares: <link rel="icon|apple-touch-icon" href sizes>.
+    struct Candidate { int size; std::wstring url; };
+    std::vector<Candidate> declared;
+    std::string body;
+    DWORD status = 0;
+    if (HttpGet(pageUrl, std::wstring(), body, status) && status == 200) {
+        const std::wstring html = Utf8ToWide(body.substr(0, 512 * 1024));
+        std::wstring lower = html;
+        std::transform(lower.begin(), lower.end(), lower.begin(),
+                       [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+        auto attribute = [&](size_t tagStart, size_t tagEnd, const wchar_t* name) {
+            const std::wstring key = std::wstring(name) + L"=";
+            size_t at = lower.find(key, tagStart);
+            while (at != std::wstring::npos && at < tagEnd && at > 0 && std::iswalnum(lower[at - 1])) {
+                at = lower.find(key, at + 1);  // e.g. "data-href=" isn't "href="
+            }
+            if (at == std::wstring::npos || at >= tagEnd) {
+                return std::wstring();
+            }
+            size_t start = at + key.size();
+            wchar_t quote = html[start];
+            size_t end;
+            if (quote == L'"' || quote == L'\'') {
+                ++start;
+                end = html.find(quote, start);
+            } else {
+                end = html.find_first_of(L" >", start);
+            }
+            return (end == std::wstring::npos || end > tagEnd) ? std::wstring() : html.substr(start, end - start);
+        };
+        for (size_t tag = lower.find(L"<link"); tag != std::wstring::npos; tag = lower.find(L"<link", tag + 5)) {
+            const size_t tagEnd = lower.find(L'>', tag);
+            if (tagEnd == std::wstring::npos) {
+                break;
+            }
+            const std::wstring rel = attribute(tag, tagEnd, L"rel");
+            std::wstring href = attribute(tag, tagEnd, L"href");
+            std::wstring relLower = rel;
+            std::transform(relLower.begin(), relLower.end(), relLower.begin(),
+                           [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+            if (relLower.find(L"icon") == std::wstring::npos || href.empty() || relLower.find(L"mask") != std::wstring::npos) {
+                continue;
+            }
+            for (size_t amp; (amp = href.find(L"&amp;")) != std::wstring::npos;) {
+                href.replace(amp, 5, L"&");
+            }
+            std::wstring hrefLower = href;
+            std::transform(hrefLower.begin(), hrefLower.end(), hrefLower.begin(),
+                           [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+            if (hrefLower.find(L".svg") != std::wstring::npos || hrefLower.rfind(L"data:", 0) == 0) {
+                continue;  // WIC can't decode SVG
+            }
+            int size = relLower.find(L"apple-touch-icon") != std::wstring::npos ? 180 : 32;
+            const std::wstring sizes = attribute(tag, tagEnd, L"sizes");
+            if (!sizes.empty()) {
+                size = (std::max)(size, _wtoi(sizes.c_str()));  // "192x192" -> 192
+            }
+            std::wstring url;
+            if (hrefLower.rfind(L"http://", 0) == 0 || hrefLower.rfind(L"https://", 0) == 0) {
+                url = href;
+            } else if (href.rfind(L"//", 0) == 0) {
+                url = scheme + L":" + href;
+            } else if (!href.empty() && href[0] == L'/') {
+                url = origin + href;
+            } else {
+                url = origin + L"/" + href;
+            }
+            declared.push_back({size, url});
+        }
+    }
+    std::stable_sort(declared.begin(), declared.end(),
+                     [](const Candidate& a, const Candidate& b) { return a.size > b.size; });
+
+    std::vector<std::wstring> urls;
+    for (const Candidate& c : declared) {
+        if (std::find(urls.begin(), urls.end(), c.url) == urls.end() && urls.size() < 4) {
+            urls.push_back(c.url);
+        }
+    }
+    // Conventional locations as a fallback.
+    for (const wchar_t* path : {L"/apple-touch-icon.png", L"/favicon.ico"}) {
+        const std::wstring url = origin + path;
+        if (std::find(urls.begin(), urls.end(), url) == urls.end()) {
+            urls.push_back(url);
+        }
+    }
+    urlLists_[listKey] = urls;
+    SaveIndex();
     return urls;
 }
 

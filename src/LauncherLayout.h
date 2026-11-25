@@ -22,6 +22,7 @@ enum class ItemKind {
     Shortcut,  // a desktop .lnk/.url (tracked: disappears when the file does)
     App,       // a fixed command (explorer.exe, ms-settings:, ...)
     Folder,    // a group of tiles
+    Website,   // a web address opened in the default browser
 };
 
 struct LauncherItem {
@@ -69,6 +70,7 @@ class LauncherLayout {
 public:
     std::vector<LauncherSection> sections;
     std::vector<std::wstring> hiddenShortcuts;  // removed by the user (lower-case paths)
+    bool sounds = true;                         // UI sound effects
 
     void LoadOrCreateDefault();
     void Save() const;

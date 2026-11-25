@@ -29,6 +29,7 @@ const wchar_t* KindName(ItemKind kind) {
     switch (kind) {
     case ItemKind::Shortcut: return L"shortcut";
     case ItemKind::Folder: return L"folder";
+    case ItemKind::Website: return L"website";
     default: return L"app";
     }
 }
@@ -36,6 +37,7 @@ const wchar_t* KindName(ItemKind kind) {
 ItemKind ParseKind(const std::wstring& text) {
     if (text == L"shortcut") return ItemKind::Shortcut;
     if (text == L"folder") return ItemKind::Folder;
+    if (text == L"website") return ItemKind::Website;
     return ItemKind::App;
 }
 
@@ -293,6 +295,7 @@ void LauncherLayout::LoadOrCreateDefault() {
             sections.push_back(std::move(section));
         }
     }
+    sounds = root.GetBool(L"sounds", true);
     if (const json::Value* hidden = root.Find(L"hidden"); hidden && hidden->IsArray()) {
         for (const json::Value& h : hidden->array) {
             if (h.type == json::Value::Type::String) {
@@ -343,6 +346,7 @@ void LauncherLayout::Save() const {
         hidden.array.push_back(json::Value::MakeString(h));
     }
     root.Set(L"hidden", std::move(hidden));
+    root.Set(L"sounds", json::Value::MakeBool(sounds));
     json::WriteFileAtomic(path, json::Write(root));
 }
 

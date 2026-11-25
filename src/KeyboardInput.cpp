@@ -132,13 +132,33 @@ void KeyboardInput::TapVirtualKey(WORD virtualKey, bool shiftHeld) {
     TapVirtualKeyPair(virtualKey);
 }
 
+wchar_t KeyboardInput::ToUpper(wchar_t character) {
+    // CharUpperW with a single character in the low word converts that character.
+    return static_cast<wchar_t>(reinterpret_cast<ULONG_PTR>(
+        CharUpperW(reinterpret_cast<LPWSTR>(static_cast<ULONG_PTR>(character)))));
+}
+
+void KeyboardInput::TypeUnicode(wchar_t character) {
+    INPUT inputs[2]{};
+    inputs[0].type = INPUT_KEYBOARD;
+    inputs[0].ki.wScan = character;
+    inputs[0].ki.dwFlags = KEYEVENTF_UNICODE;
+    inputs[1] = inputs[0];
+    inputs[1].ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+    SendKeyInputs(inputs, 2);
+}
+
 void KeyboardInput::TypeCharacter(wchar_t character, bool shiftHeldFlag) {
     if (character == L'\0') {
         return;
     }
 
     const SHORT mapped = VkKeyScanW(character);
-    if (mapped == -1) {
+    // Bit 1 = Ctrl, bit 2 = Alt (Ctrl+Alt = AltGr). Pressing those for real could
+    // trigger shortcuts, and the old code ignored them (typing "2" for "@" on a
+    // Portuguese layout), so such characters are sent as Unicode instead.
+    if (mapped == -1 || (HIBYTE(mapped) & 6) != 0) {
+        TypeUnicode(shiftHeldFlag ? ToUpper(character) : character);
         return;
     }
 

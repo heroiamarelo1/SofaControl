@@ -108,8 +108,9 @@ private:
     static constexpr int kRows = 3;
     static constexpr float kStickThreshold = 0.5f;
     static constexpr float kStickNeutral = 0.3f;
-    static constexpr UINT kStickFirstRepeatFrames = 18;
-    static constexpr UINT kStickRepeatFrames = 8;
+    static constexpr UINT kStickFirstRepeatFrames = 12;  // ~200 ms before auto-repeat
+    static constexpr UINT kStickRepeatFrames = 5;        // then ~12 steps per second
+    static constexpr double kAnimTimeConstant = 0.032;   // seconds (selection glide / scroll)
     static constexpr ULONGLONG kExitHoldMs = 1000;
 
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
@@ -157,6 +158,7 @@ private:
     void AddToFolder(const std::wstring& id, const std::wstring& folderId);
     void MoveOutOfFolder(const std::wstring& id);
     void NewSectionAfter(int section);
+    void AddWebsite(const std::wstring& sectionId);
     void DeleteSection(int section);
     void MoveSection(int section, int direction);
 
@@ -260,6 +262,8 @@ private:
     float sidePad_ = 0.0f;
 
     // Animation state.
+    LONGLONG lastAnimCounter_ = 0;
+    double perfFrequency_ = 1.0;
     float scrollX_ = 0.0f;
     float scrollTarget_ = 0.0f;
     D2D1_RECT_F selRect_{};
@@ -280,6 +284,8 @@ private:
     Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> target_;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;
     std::unordered_map<const IconImage*, Microsoft::WRL::ComPtr<ID2D1Bitmap>> iconBitmaps_;
+    Microsoft::WRL::ComPtr<ID2D1LinearGradientBrush> backdropShade_;
+    std::unordered_map<std::wstring, float> hintWidths_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> clockFormat_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> dateFormat_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> brandFormat_;

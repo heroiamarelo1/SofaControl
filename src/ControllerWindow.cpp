@@ -1061,7 +1061,9 @@ void ControllerWindow::OnTimer() {
     }
 
     UpdateMouseButtonSuppression();
-    mouse_.UpdateButtons(EffectiveLeftMouseDown(), EffectiveRightMouseDown());
+    // A = left, B = right, right stick click (R3) = middle.
+    mouse_.UpdateButtons(EffectiveLeftMouseDown(), EffectiveRightMouseDown(),
+                         controller_.IsButtonDown(XINPUT_GAMEPAD_RIGHT_THUMB));
 
     mouse_.MoveFromStick(
         controller_.LeftStickX(),
@@ -1372,6 +1374,9 @@ void ControllerWindow::CloseRenamePrompt(bool confirm) {
         renamePrompt_.Confirm();
     } else {
         renamePrompt_.Cancel();
+    }
+    if (renamePrompt_.IsOpen()) {
+        return;  // the answer opened the next question (e.g. website address -> name)
     }
     if (launcher_.IsOpen()) {
         SetForegroundWindow(launcher_.WindowHandle());

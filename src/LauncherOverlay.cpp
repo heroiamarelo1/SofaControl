@@ -1,6 +1,7 @@
 #include "LauncherOverlay.h"
 
 #include "ShellLaunch.h"
+#include "SoundFx.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -87,7 +88,12 @@ bool LauncherOverlay::Initialize(HINSTANCE instance) {
         return false;
     }
 
+    LARGE_INTEGER frequency{};
+    QueryPerformanceFrequency(&frequency);
+    perfFrequency_ = static_cast<double>(frequency.QuadPart);
+
     layout_.LoadOrCreateDefault();
+    SoundFx::SetEnabled(layout_.sounds);
     watcher_.Start();
     artwork_.Start();
     return true;
@@ -143,8 +149,9 @@ bool LauncherOverlay::WantsArt(const LauncherItem& item) const {
     if (item.kind == ItemKind::Folder || item.artOff) {
         return false;
     }
-    // Desktop shortcuts get covers when they're (or match) a game; fixed apps only on request.
-    return item.kind == ItemKind::Shortcut || item.artForce;
+    // Desktop shortcuts get covers when they're (or match) a game; websites get
+    // their site icon; fixed apps only on request.
+    return item.kind == ItemKind::Shortcut || item.kind == ItemKind::Website || item.artForce;
 }
 
 const IconImage* LauncherOverlay::ArtFor(const LauncherItem& item, ArtKind kind) const {
@@ -172,7 +179,8 @@ void LauncherOverlay::RequestArt() {
         if (!WantsArt(item)) {
             continue;
         }
-        const ArtKind kind = KindForSize(item.size);
+        const bool website = item.kind == ItemKind::Website;
+        const ArtKind kind = website ? ArtKind::Icon : KindForSize(item.size);
         const int k = static_cast<int>(kind);
         ItemArt& art = art_[item.id];
         const int variant = item.artVariant[k];
@@ -185,7 +193,7 @@ void LauncherOverlay::RequestArt() {
         ArtRequest request;
         request.itemId = item.id;
         request.name = item.name;
-        request.target = item.resolvedTarget;
+        request.target = website ? item.target : item.resolvedTarget;
         request.kind = kind;
         request.variant = variant;
         request.acceptLooseMatch = item.artForce || LooksLikeGame(item);
@@ -246,11 +254,11 @@ bool LauncherOverlay::UpdateHero() {
 
     bool animating = false;
     if (heroCurrent_ && heroAlpha_ < 1.0f) {
-        heroAlpha_ = (std::min)(1.0f, heroAlpha_ + 0.06f);
+        heroAlpha_ = (std::min)(1.0f, heroAlpha_ + 0.12f);  // ~130 ms fade in
         animating = true;
     }
     if (heroPrevious_) {
-        heroPrevAlpha_ -= 0.08f;
+        heroPrevAlpha_ -= 0.15f;
         animating = true;
         if (heroPrevAlpha_ <= 0.0f) {
             heroPrevAlpha_ = 0.0f;
@@ -365,6 +373,7 @@ void LauncherOverlay::Open() {
 
     SetTimer(hwnd_, kAnimationTimerId, kAnimationIntervalMs, nullptr);
     InvalidateRect(hwnd_, nullptr, FALSE);
+    SoundFx::Play(SoundFx::Sound::Open);
 }
 
 void LauncherOverlay::Close() {
@@ -667,6 +676,7 @@ void LauncherOverlay::Update(const LauncherInput& input) {
             lbDownSinceMs_ = now;
         } else if (!lbHoldTriggered_ && now - lbDownSinceMs_ >= kExitHoldMs) {
             lbHoldTriggered_ = true;
+            SoundFx::Play(SoundFx::Sound::Close);
             Close();
             return;
         }
@@ -758,6 +768,7 @@ void LauncherOverlay::MoveSelection(int dx, int dy) {
     if (next >= 0) {
         selected_ = next;
         UpdateScrollTarget();
+        SoundFx::Play(SoundFx::Sound::Move);
     }
 }
 
@@ -787,6 +798,7 @@ void LauncherOverlay::JumpSection(int direction) {
         if (best >= 0) {
             selected_ = best;
             UpdateScrollTarget();
+            SoundFx::Play(SoundFx::Sound::Move);
             return;
         }
     }
@@ -798,6 +810,7 @@ void LauncherOverlay::ActivateSelected() {
         return;
     }
     if (item->kind == ItemKind::Folder) {
+        SoundFx::Play(SoundFx::Sound::Select);
         EnterFolder(item->id);
         return;
     }
@@ -809,6 +822,7 @@ void LauncherOverlay::ActivateSelected() {
     // We're the foreground process right now: let whatever starts next take the
     // foreground, otherwise Windows' focus lock opens it behind other windows.
     AllowSetForegroundWindow(ASFW_ANY);
+    SoundFx::Play(SoundFx::Sound::Launch);
     Close();
     if (launchHandler_) {
         // Before launching: a game needs game mode before it looks for a
@@ -816,7 +830,7 @@ void LauncherOverlay::ActivateSelected() {
         launchHandler_(isGame, watchFolder);
     }
     if (!ShellLaunch::LaunchAsDesktopUser(target, args)) {
-        MessageBeep(MB_ICONWARNING);
+        SoundFx::Play(SoundFx::Sound::Error);
     }
 }
 
@@ -832,6 +846,7 @@ void LauncherOverlay::EnterFolder(const std::wstring& folderId) {
 }
 
 void LauncherOverlay::LeaveFolder() {
+    SoundFx::Play(SoundFx::Sound::Back);
     const std::wstring folderId = openFolderId_;
     openFolderId_.clear();
     RebuildLayout();
@@ -876,8 +891,17 @@ void LauncherOverlay::SnapAnimation() {
 }
 
 bool LauncherOverlay::StepAnimation() {
+    // Time-based easing: the same speed whatever the frame rate (a 4K TV may
+    // render slower than the 16 ms timer). ~90% of the way in about 75 ms.
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    double dt = lastAnimCounter_ ? static_cast<double>(now.QuadPart - lastAnimCounter_) / perfFrequency_ : 0.016;
+    lastAnimCounter_ = now.QuadPart;
+    dt = (std::min)(dt, 0.1);
+    const float k = static_cast<float>(1.0 - std::exp(-dt / kAnimTimeConstant));
+
     bool moving = false;
-    auto approach = [&moving](float& value, float target) {
+    auto approach = [&moving, k](float& value, float target) {
         const float delta = target - value;
         if (delta == 0.0f) {
             return;
@@ -886,7 +910,7 @@ bool LauncherOverlay::StepAnimation() {
         if (std::fabs(delta) < 0.5f) {
             value = target;
         } else {
-            value += delta * 0.28f;
+            value += delta * k;
         }
     };
 
@@ -918,12 +942,13 @@ void LauncherOverlay::OpenItemMenu() {
         const LauncherItem& item = (*views_[placed.view].items)[placed.index];
         const std::wstring id = item.id;
         const bool isFolder = item.kind == ItemKind::Folder;
+        const bool isWebsite = item.kind == ItemKind::Website;
         menu.title = item.name;
         menu.entries.push_back({isFolder ? L"Open folder" : L"Open", [this]() { ActivateSelected(); }});
         menu.entries.push_back({L"Move", [this]() { BeginMove(); }});
         menu.entries.push_back({L"Size", [this, id]() { PushSizeMenu(id); }, true});
         menu.entries.push_back({L"Rename", [this, id]() { RequestRenameItem(id); }});
-        if (!isFolder) {
+        if (!isFolder && !isWebsite) {  // websites show their own site icon, no covers
             const ArtKind kind = KindForSize(item.size);
             const bool hasArt = ArtFor(item, kind) != nullptr;
             if (item.artOff) {
@@ -965,7 +990,7 @@ void LauncherOverlay::OpenItemMenu() {
         if (!isFolder && item.kind == ItemKind::Shortcut && item.IsGame()) {
             menu.entries.push_back({L"Uninstall", [this, id]() { PushUninstallMenu(id); }, true});
         }
-        if (!isFolder) {
+        if (!isFolder && !isWebsite) {
             const bool game = item.IsGame();
             menu.entries.push_back({game ? L"Treat as app (no game mode)" : L"Treat as game (game mode)",
                                     [this, id, game]() {
@@ -991,10 +1016,17 @@ void LauncherOverlay::OpenItemMenu() {
     if (openFolderId_.empty()) {
         menu.entries.push_back({L"Section", [this, section]() { PushSectionMenu(section); }, true});
     }
+    menu.entries.push_back({layout_.sounds ? L"Sounds: on" : L"Sounds: off", [this]() {
+        layout_.sounds = !layout_.sounds;
+        SoundFx::SetEnabled(layout_.sounds);
+        layout_.Save();
+        SoundFx::Play(SoundFx::Sound::Select);  // audible confirmation when turned on
+    }});
     if (menu.entries.empty()) {
         return;
     }
     menus_.assign(1, std::move(menu));
+    SoundFx::Play(SoundFx::Sound::MenuOpen);
     if (hwnd_) {
         InvalidateRect(hwnd_, nullptr, FALSE);
     }
@@ -1063,6 +1095,7 @@ void LauncherOverlay::PushSectionMenu(int section) {
 
     Menu menu;
     menu.title = s.name;
+    menu.entries.push_back({L"Add website", [this, sid]() { AddWebsite(sid); }});
     menu.entries.push_back({L"New section", [this, sid, indexOf]() { NewSectionAfter(indexOf(sid)); }});
     if (!s.fixed) {
         menu.entries.push_back({L"Rename section", [this, sid]() { RequestRenameSection(sid); }});
@@ -1093,12 +1126,16 @@ void LauncherOverlay::HandleMenuInput(const LauncherInput& input, int /*dx*/, in
     Menu& menu = menus_.back();
     if (input.back) {
         menus_.pop_back();
+        SoundFx::Play(SoundFx::Sound::Back);
     } else if (input.menu) {
         menus_.clear();
+        SoundFx::Play(SoundFx::Sound::Back);
     } else if (dy != 0 && !menu.entries.empty()) {
         const int n = static_cast<int>(menu.entries.size());
         menu.selected = (menu.selected + dy + n) % n;
+        SoundFx::Play(SoundFx::Sound::Move);
     } else if (input.accept && menu.selected >= 0 && menu.selected < static_cast<int>(menu.entries.size())) {
+        SoundFx::Play(SoundFx::Sound::Select);  // an action may follow with its own sound
         const MenuEntry entry = menu.entries[menu.selected];  // copy: the action may change menus_
         if (!entry.submenu) {
             menus_.clear();
@@ -1137,6 +1174,7 @@ void LauncherOverlay::BeginMove() {
 
 void LauncherOverlay::HandleMoveInput(const LauncherInput& input, int dx, int dy, bool lbPressed) {
     if (input.back) {
+        SoundFx::Play(SoundFx::Sound::Back);
         layout_.sections = std::move(moveSnapshot_);
         moveSnapshot_.clear();
         moving_ = false;
@@ -1145,6 +1183,7 @@ void LauncherOverlay::HandleMoveInput(const LauncherInput& input, int dx, int dy
         SelectKey(movingId_);
         UpdateScrollTarget();
     } else if (input.accept || input.menu) {
+        SoundFx::Play(SoundFx::Sound::Select);
         moving_ = false;
         moveSnapshot_.clear();
         if (!hoverFolderId_.empty()) {
@@ -1166,6 +1205,7 @@ void LauncherOverlay::HandleMoveInput(const LauncherInput& input, int dx, int dy
             moveView_ = target;
             moveCol_ = 0;
             ApplyMovePreview();
+            SoundFx::Play(SoundFx::Sound::Move);
         }
     } else if (dx != 0 || dy != 0) {
         MoveCursor(dx, dy);
@@ -1212,6 +1252,7 @@ void LauncherOverlay::MoveCursor(int dx, int dy) {
     moveCol_ = col;
     moveRow_ = row;
     ApplyMovePreview();
+    SoundFx::Play(SoundFx::Sound::Move);
 }
 
 void LauncherOverlay::ApplyMovePreview() {
@@ -1388,6 +1429,78 @@ void LauncherOverlay::MoveOutOfFolder(const std::wstring& id) {
     Commit(std::wstring());
 }
 
+namespace {
+
+// "youtube.com/feed" -> "https://youtube.com/feed"; empty if it doesn't look like an address.
+std::wstring NormalizeWebAddress(std::wstring text) {
+    while (!text.empty() && text.front() == L' ') text.erase(text.begin());
+    while (!text.empty() && text.back() == L' ') text.pop_back();
+    if (text.empty() || text.find(L' ') != std::wstring::npos) {
+        return {};
+    }
+    if (text.find(L"://") == std::wstring::npos) {
+        text = L"https://" + text;
+    }
+    const std::wstring lower = ToLower(text);
+    if (lower.rfind(L"http://", 0) != 0 && lower.rfind(L"https://", 0) != 0) {
+        return {};  // only web pages: nothing that could run a program
+    }
+    const size_t hostStart = text.find(L"://") + 3;
+    const std::wstring host = text.substr(hostStart, text.find_first_of(L"/?#", hostStart) - hostStart);
+    if (host.empty() || (host.find(L'.') == std::wstring::npos && ToLower(host).rfind(L"localhost", 0) != 0)) {
+        return {};
+    }
+    return text;
+}
+
+// "https://www.youtube.com/feed" -> "Youtube"
+std::wstring SuggestWebsiteName(const std::wstring& url) {
+    const size_t hostStart = url.find(L"://") + 3;
+    std::wstring host = url.substr(hostStart, url.find_first_of(L"/?#:", hostStart) - hostStart);
+    if (ToLower(host).rfind(L"www.", 0) == 0) {
+        host = host.substr(4);
+    }
+    std::wstring name = host.substr(0, host.find(L'.'));
+    if (!name.empty()) {
+        name[0] = static_cast<wchar_t>(std::towupper(name[0]));
+    }
+    return name.empty() ? host : name;
+}
+
+}  // namespace
+
+void LauncherOverlay::AddWebsite(const std::wstring& sectionId) {
+    if (!renameHandler_) {
+        return;
+    }
+    // Two prompts in a row: the address, then a name (pre-filled from the address).
+    renameHandler_(L"Website address", L"", [this, sectionId](const std::wstring& text) {
+        const std::wstring url = NormalizeWebAddress(text);
+        if (url.empty()) {
+            SoundFx::Play(SoundFx::Sound::Error);
+            return;
+        }
+        renameHandler_(L"Website name", SuggestWebsiteName(url), [this, sectionId, url](const std::wstring& name) {
+            LauncherItem item;
+            item.id = layout_.NewId();
+            item.kind = ItemKind::Website;
+            item.name = name;
+            item.target = url;
+            item.color = 0x2F5D9E;
+            const std::wstring id = item.id;
+            LauncherSection* section = &layout_.NewSection();
+            for (LauncherSection& s : layout_.sections) {
+                if (s.id == sectionId) {
+                    section = &s;
+                }
+            }
+            section->items.push_back(std::move(item));  // first free spot in that section
+            Commit(id);
+            SoundFx::Play(SoundFx::Sound::Select);
+        });
+    });
+}
+
 void LauncherOverlay::NewSectionAfter(int section) {
     if (section < 0) {
         return;
@@ -1499,6 +1612,7 @@ bool LauncherOverlay::CheckUninstallJob() {
     Menu menu;
     switch (job_->Outcome()) {
     case UninstallOutcome::Removed:
+        SoundFx::Play(SoundFx::Sound::Select);
         menu.title = job_->Recycled() ? jobName_ + L": the folder was moved to the Recycle Bin."
                                       : jobName_ + L" was uninstalled.";
         menu.entries.push_back({L"OK", nullptr});
@@ -1518,6 +1632,7 @@ bool LauncherOverlay::CheckUninstallJob() {
         }
         break;
     case UninstallOutcome::Failed:
+        SoundFx::Play(SoundFx::Sound::Error);
         menu.title = job_->Recycled()
             ? L"Couldn't move " + jobName_ + L"'s folder to the Recycle Bin (a file may be in use):\n" +
                   job_->Plan().folder
@@ -1568,6 +1683,7 @@ LRESULT LauncherOverlay::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARA
         if (target_) {
             target_->Resize(D2D1::SizeU(LOWORD(lParam), HIWORD(lParam)));
         }
+        backdropShade_.Reset();  // its gradient spans the old height
         const std::wstring key = SelectedKey();
         RebuildLayout();
         CreateTextFormats();
@@ -1695,6 +1811,7 @@ bool LauncherOverlay::CreateDeviceResources() {
 
 void LauncherOverlay::DiscardDeviceResources() {
     iconBitmaps_.clear();
+    backdropShade_.Reset();
     brush_.Reset();
     target_.Reset();
 }
@@ -1725,6 +1842,7 @@ void LauncherOverlay::CreateTextFormats() {
         return format;
     };
 
+    hintWidths_.clear();  // measured with the old fonts
     const float h = height_;
     clockFormat_ = make(h * 0.05f, DWRITE_FONT_WEIGHT_SEMI_LIGHT, DWRITE_TEXT_ALIGNMENT_TRAILING,
                         DWRITE_PARAGRAPH_ALIGNMENT_NEAR, true);
@@ -1822,7 +1940,8 @@ void LauncherOverlay::DrawTile(const PlacedTile& placed, bool selected) {
     }
 
     const ArtKind artKind = KindForSize(item.size);
-    const IconImage* art = item.kind == ItemKind::Folder ? nullptr : ArtFor(item, artKind);
+    const bool website = item.kind == ItemKind::Website;
+    const IconImage* art = (item.kind == ItemKind::Folder || website) ? nullptr : ArtFor(item, artKind);
     if (art) {
         // Art fills the whole tile (1x1 icons too); the title is already on the
         // art, so the name only appears (over a shade) on the focused tile.
@@ -1854,7 +1973,8 @@ void LauncherOverlay::DrawTile(const PlacedTile& placed, bool selected) {
         }
         return;
     }
-    const IconImage* iconImage = item.icon.get();
+    // Websites: the site's own icon, centred like an app icon (not stretched).
+    const IconImage* iconImage = website ? ArtFor(item, ArtKind::Icon) : item.icon.get();
 
     if (item.kind == ItemKind::Folder) {
         // Folder art: a 2x2 preview of its first tiles.
@@ -1948,14 +2068,20 @@ float LauncherOverlay::DrawHint(float x, float y, const wchar_t* glyph, uint32_t
     DrawLabel(glyph, glyphFormat_.Get(), glyphRect, 0xFFFFFF);
 
     float labelWidth = h * 4.0f;
-    ComPtr<IDWriteTextLayout> layout;
-    if (hintFormat_ && SUCCEEDED(dwriteFactory_->CreateTextLayout(
-            label, static_cast<UINT32>(std::wcslen(label)), hintFormat_.Get(), width_, h,
-            layout.GetAddressOf()))) {
-        DWRITE_TEXT_METRICS metrics{};
-        if (SUCCEEDED(layout->GetMetrics(&metrics))) {
-            labelWidth = metrics.widthIncludingTrailingWhitespace + 2.0f;
+    const auto cached = hintWidths_.find(label);
+    if (cached != hintWidths_.end()) {
+        labelWidth = cached->second;  // measuring text every frame is surprisingly costly
+    } else {
+        ComPtr<IDWriteTextLayout> layout;
+        if (hintFormat_ && SUCCEEDED(dwriteFactory_->CreateTextLayout(
+                label, static_cast<UINT32>(std::wcslen(label)), hintFormat_.Get(), width_, h,
+                layout.GetAddressOf()))) {
+            DWRITE_TEXT_METRICS metrics{};
+            if (SUCCEEDED(layout->GetMetrics(&metrics))) {
+                labelWidth = metrics.widthIncludingTrailingWhitespace + 2.0f;
+            }
         }
+        hintWidths_[label] = labelWidth;
     }
     const float labelLeft = glyphRect.right + h * 0.35f;
     DrawLabel(label, hintFormat_.Get(), D2D1_RECT_F{labelLeft, y, labelLeft + labelWidth, y + h}, 0xC8CEDA);
@@ -2059,18 +2185,21 @@ void LauncherOverlay::Render() {
         DrawBackdrop(*heroCurrent_, heroAlpha_ * kBackdropStrength);
     }
     if (heroCurrent_ || heroPrevious_) {
-        const D2D1_GRADIENT_STOP stops[] = {
-            {0.0f, D2D1::ColorF(kColBackground, 0.15f)},
-            {0.55f, D2D1::ColorF(kColBackground, 0.55f)},
-            {1.0f, D2D1::ColorF(kColBackground, 0.92f)},
-        };
-        ComPtr<ID2D1GradientStopCollection> stopCollection;
-        ComPtr<ID2D1LinearGradientBrush> shade;
-        if (SUCCEEDED(target_->CreateGradientStopCollection(stops, 3, stopCollection.GetAddressOf())) &&
-            SUCCEEDED(target_->CreateLinearGradientBrush(
-                D2D1::LinearGradientBrushProperties(D2D1::Point2F(0.0f, 0.0f), D2D1::Point2F(0.0f, height_)),
-                stopCollection.Get(), shade.GetAddressOf()))) {
-            target_->FillRectangle(D2D1_RECT_F{0.0f, 0.0f, width_, height_}, shade.Get());
+        if (!backdropShade_) {  // created once per device/size, not every frame
+            const D2D1_GRADIENT_STOP stops[] = {
+                {0.0f, D2D1::ColorF(kColBackground, 0.15f)},
+                {0.55f, D2D1::ColorF(kColBackground, 0.55f)},
+                {1.0f, D2D1::ColorF(kColBackground, 0.92f)},
+            };
+            ComPtr<ID2D1GradientStopCollection> stopCollection;
+            if (SUCCEEDED(target_->CreateGradientStopCollection(stops, 3, stopCollection.GetAddressOf()))) {
+                target_->CreateLinearGradientBrush(
+                    D2D1::LinearGradientBrushProperties(D2D1::Point2F(0.0f, 0.0f), D2D1::Point2F(0.0f, height_)),
+                    stopCollection.Get(), backdropShade_.GetAddressOf());
+            }
+        }
+        if (backdropShade_) {
+            target_->FillRectangle(D2D1_RECT_F{0.0f, 0.0f, width_, height_}, backdropShade_.Get());
         }
     }
 

@@ -23,7 +23,9 @@ int WrapRow(int row, int rowCount) {
 
 }  // namespace
 
-void IntegratedKeyboard::BuildLayout() {
+// Three pages, like a phone keyboard: letters, symbols, accented letters.
+// Every page has keys to jump to the other two.
+void IntegratedKeyboard::BuildLayout(int page) {
     grid_.assign(kGridRows, std::vector<KeyCell>(kGridCols));
 
     auto setChar = [this](int row, int col, wchar_t character) {
@@ -34,42 +36,54 @@ void IntegratedKeyboard::BuildLayout() {
         cell.kind = KeyKind::Character;
         cell.colSpan = 1;
     };
-
+    auto setRow = [&setChar](int row, int firstCol, const wchar_t* characters) {
+        for (int i = 0; characters[i] != L'\0' && firstCol + i < kGridCols; ++i) {
+            setChar(row, firstCol + i, characters[i]);
+        }
+    };
     auto setAction = [this](int row, int col, const wchar_t* label, KeyKind kind, int colSpan = 1) {
         KeyCell& cell = grid_[static_cast<size_t>(row)][static_cast<size_t>(col)];
         wcsncpy_s(cell.label, label, _TRUNCATE);
         cell.kind = kind;
         cell.colSpan = colSpan;
     };
+    auto setPageKey = [&setAction, this](int row, int col, const wchar_t* label, int targetPage) {
+        setAction(row, col, label, KeyKind::Page, 2);
+        grid_[static_cast<size_t>(row)][static_cast<size_t>(col)].page = targetPage;
+    };
 
-    const wchar_t* row0 = L"1234567890";
-    for (int col = 0; col < 10; ++col) {
-        setChar(0, col, row0[col]);
+    setRow(0, 0, L"1234567890");
+    switch (page) {
+    case kPageSymbols:
+        setRow(1, 0, L"!@#$%^&*()");
+        setRow(2, 0, L"-_=+[]{};");
+        setAction(2, 9, L"Del", KeyKind::Backspace);
+        setRow(3, 0, L"'\":,.<>?/\\");
+        setPageKey(4, 0, L"abc", kPageLetters);
+        setPageKey(4, 2, L"áç", kPageAccents);
+        setRow(4, 4, L"|`~€£§");
+        break;
+    case kPageAccents:
+        setRow(1, 0, L"áàâãäéèêëí");
+        setRow(2, 0, L"ìîïóòôõöú");
+        setAction(2, 9, L"Del", KeyKind::Backspace);
+        setAction(3, 0, L"Shift", KeyKind::Shift);
+        setRow(3, 1, L"ùûüçñ¿¡«»");
+        setPageKey(4, 0, L"abc", kPageLetters);
+        setPageKey(4, 2, L"?123", kPageSymbols);
+        setRow(4, 4, L"ºª°€ß¨");
+        break;
+    default:  // letters
+        setRow(1, 0, L"qwertyuiop");
+        setRow(2, 0, L"asdfghjkl");
+        setAction(2, 9, L"Del", KeyKind::Backspace);
+        setAction(3, 0, L"Shift", KeyKind::Shift);
+        setRow(3, 1, L"zxcvbnm,.");
+        setPageKey(4, 0, L"?123", kPageSymbols);
+        setPageKey(4, 2, L"áç", kPageAccents);
+        setRow(4, 4, L"@/:-_'");
+        break;
     }
-
-    const wchar_t* row1 = L"qwertyuiop";
-    for (int col = 0; col < 10; ++col) {
-        setChar(1, col, row1[col]);
-    }
-
-    const wchar_t* row2 = L"asdfghjkl";
-    for (int col = 0; col < 9; ++col) {
-        setChar(2, col, row2[col]);
-    }
-    setAction(2, 9, L"Del", KeyKind::Backspace);
-
-    setAction(3, 0, L"Shift", KeyKind::Shift);
-    const wchar_t* row3 = L"zxcvbnm,.";
-    for (int col = 0; col < 9; ++col) {
-        setChar(3, col + 1, row3[col]);
-    }
-
-    const wchar_t* row4 = L"@#$-_!?";
-    for (int col = 0; col < 8; ++col) {
-        setChar(4, col, row4[col]);
-    }
-    setChar(4, 8, L'/');
-    grid_[4][8].colSpan = 2;
 
     setAction(5, 0, L"Space", KeyKind::Space, 5);
     setAction(5, 5, L"Enter", KeyKind::Enter, 5);
@@ -77,7 +91,7 @@ void IntegratedKeyboard::BuildLayout() {
 
 bool IntegratedKeyboard::Initialize(HINSTANCE instance) {
     instance_ = instance;
-    BuildLayout();
+    BuildLayout(kPageLetters);
 
     WNDCLASSEXW windowClass{};
     windowClass.cbSize = sizeof(windowClass);
@@ -382,6 +396,12 @@ void IntegratedKeyboard::ActivateSelectedKey() {
         shiftActive_ = !shiftActive_;
         InvalidateRect(hwnd_, nullptr, FALSE);
         break;
+    case KeyKind::Page:
+        page_ = key.page;  // copy before rebuilding: `key` points into grid_
+        BuildLayout(page_);
+        EnsureSelectionValid();
+        InvalidateRect(hwnd_, nullptr, FALSE);
+        break;
     default:
         break;
     }
@@ -458,6 +478,10 @@ void IntegratedKeyboard::ShowBelowRect(const RECT& anchorRect, int gapPixels) {
 }
 
 void IntegratedKeyboard::ResetOpenState() {
+    if (page_ != kPageLetters) {
+        page_ = kPageLetters;
+        BuildLayout(page_);
+    }
     leftSelectedRow_ = 1;
     leftSelectedCol_ = 0;
     rightSelectedRow_ = 1;
@@ -607,8 +631,8 @@ void IntegratedKeyboard::PaintKeyLabel(
     wchar_t displayLabel[8]{};
     wcsncpy_s(displayLabel, key.label, _TRUNCATE);
 
-    if (shiftActive_ && key.kind == KeyKind::Character && iswlower(key.character)) {
-        displayLabel[0] = towupper(key.character);
+    if (shiftActive_ && key.kind == KeyKind::Character) {
+        displayLabel[0] = KeyboardInput::ToUpper(key.character);
         displayLabel[1] = L'\0';
     }
 

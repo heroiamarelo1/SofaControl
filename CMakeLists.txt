@@ -49,6 +49,7 @@ add_executable(SofaControl WIN32
     src/GameClassifier.cpp
     src/GameSession.cpp
     src/Uninstaller.cpp
+    src/SoundFx.cpp
 )
 
 add_executable(SofaControlGuard
@@ -79,6 +80,7 @@ target_link_libraries(SofaControl PRIVATE
     winhttp
     windowscodecs
     dbghelp
+    shlwapi
 )
 
 target_link_libraries(SofaControlGuard PRIVATE
