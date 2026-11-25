@@ -1,5 +1,6 @@
 #include "ControllerWindow.h"
 
+#include "ShellLaunch.h"
 #include "SystemActions.h"
 #include "resource.h"
 
@@ -354,6 +355,7 @@ LRESULT ControllerWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPAR
         mouse_.ReleaseAll();
         integratedKeyboard_.Close();
         searchOverlay_.Close();
+        launcher_.Close();
         virtualGamepad_.Shutdown();
         deviceHider_.RestoreOnExit();
         if (uiFont_) { DeleteObject(uiFont_); uiFont_ = nullptr; }
@@ -384,6 +386,7 @@ void ControllerWindow::OnCreate(HWND hwnd) {
     combosChecked_ = config_.CombosEnabled();
     wakeChecked_ = config_.WakeEnabled();
     startupChecked_ = SystemActions::IsRunAtStartup();
+    launcherChecked_ = config_.LauncherEnabled();
 
     CreateChildControls(hwnd);
     AddTrayIcon();
@@ -416,6 +419,48 @@ void ControllerWindow::OnCreate(HWND hwnd) {
         UpdateStatusText();
         InvalidateRect(hwnd_, nullptr, FALSE);
     });
+    launcher_.Initialize(instance_);
+    launcher_.SetOwnerWindow(hwnd_);
+    renamePrompt_.Initialize(instance_);
+    launcher_.SetRenameHandler([this](const std::wstring& title, const std::wstring& initial,
+                                      std::function<void(const std::wstring&)> onDone) {
+        // Monitor rect in this (DPI-unaware) thread's coordinates, like the prompt.
+        RECT monitor{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+        if (HWND launcherWindow = launcher_.WindowHandle()) {
+            MONITORINFO info{};
+            info.cbSize = sizeof(info);
+            if (GetMonitorInfoW(MonitorFromWindow(launcherWindow, MONITOR_DEFAULTTOPRIMARY), &info)) {
+                monitor = info.rcMonitor;
+            }
+        }
+        renamePrompt_.Open(title, initial, monitor, std::move(onDone));
+        integratedKeyboard_.OpenBelowWindow(renamePrompt_.WindowHandle(), renamePrompt_.EditHandle(), 12);
+        renameKeyboardOpen_ = true;
+    });
+    launcher_.SetArtworkSettings(config_.SteamGridDbKey(), config_.GameFolders());
+    // Launching from the launcher: a game gets game mode first (so it sees the
+    // controller) and its processes are watched; an app's new windows are
+    // watched. Either way the launcher comes back when it closes.
+    launcher_.SetLaunchHandler([this](bool isGame, const std::wstring& watchFolder) {
+        gameSession_.Stop();
+        appSession_.Stop();
+        gameFocus_.Stop();
+        if (isGame) {
+            SwitchMode(AppMode::Passthrough);
+            gameSession_.Start(watchFolder);
+            gameFocus_.Start(watchFolder, /*focusOnly=*/true);
+        } else {
+            appSession_.Start(watchFolder);
+        }
+    });
+    // Holding LB opens the launcher instead of showing the desktop when enabled.
+    controllerShortcuts_.SetLbHoldHandler([this]() {
+        if (!config_.LauncherEnabled()) {
+            return false;
+        }
+        launcherOpenRequested_ = true;
+        return true;
+    });
     ApplyModeForCurrent();
     UpdatePreArmAvailability();
     UpdateStatusText();
@@ -431,6 +476,12 @@ void ControllerWindow::OnCreate(HWND hwnd) {
     InitDonationReminder();
     SetTimer(hwnd, kReminderTimerId, kReminderPollMs, nullptr);
     CheckDonationReminder();
+
+    // Developer aid: "SofaControl.exe --open-launcher" opens the launcher at start
+    // so it can be tested without a controller.
+    if (wcsstr(GetCommandLineW(), L"--open-launcher") != nullptr) {
+        OpenLauncher();
+    }
 }
 
 void ControllerWindow::CreateChildControls(HWND hwnd) {
@@ -527,6 +578,17 @@ void ControllerWindow::CreateChildControls(HWND hwnd) {
         kCol2X + 16, kCheckRow2Y, kCheckWidth, kCheckHeight,
         hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kStartupCheckId)), instance_, nullptr);
 
+    hwndLauncherCheck_ = CreateWindowW(
+        L"BUTTON", L"Enable TV launcher (hold LB to open)", checkStyle,
+        kCol1X + 16, kCheckRow3Y, kCheckWidth, kCheckHeight,
+        hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kLauncherCheckId)), instance_, nullptr);
+
+    hwndArtKeyBtn_ = CreateWindowW(
+        L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+        kCol2X + 16, kCheckRow3Y - 2, kCheckWidth, kCheckHeight + 4,
+        hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kArtKeyBtnId)), instance_, nullptr);
+    UpdateArtKeyLabel();
+
     // Bottom button row: Command list | Buy me a coffee | Quit.
     const DWORD btnStyle = WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW;
     hwndCommandListBtn_ = CreateWindowW(
@@ -550,7 +612,7 @@ void ControllerWindow::CreateChildControls(HWND hwnd) {
             hwndModeStatus_, hwndDriverStatus_, hwndSensitivityLabel_, hwndSlider_,
             hwndBackendLabel_, hwndBackendCombo_, hwndSelectLabel_, hwndSelectCombo_,
             hwndPreArmCheck_, hwndCombosCheck_, hwndWakeCheck_, hwndStartupCheck_,
-            hwndCommandListBtn_, hwndCoffeeBtn_, hwndQuitBtn_};
+            hwndLauncherCheck_, hwndArtKeyBtn_, hwndCommandListBtn_, hwndCoffeeBtn_, hwndQuitBtn_};
         for (HWND control : controls) {
             SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), TRUE);
         }
@@ -563,6 +625,9 @@ void ControllerWindow::ApplyModeForCurrent() {
         controllerShortcuts_.Reset();
         integratedKeyboard_.Close();
         searchOverlay_.Close();
+        renamePrompt_.Cancel();
+        launcher_.Close();
+        launcherOpenRequested_ = false;
         preArmActive_ = false;
         aLastPressMs_ = 0;
 
@@ -615,6 +680,8 @@ HWND ControllerWindow::CaptureModeSwitchForeground() const {
         integratedKeyboard_.WindowHandle(),
         searchOverlay_.WindowHandle(),
         searchOverlay_.EditHandle(),
+        launcher_.WindowHandle(),
+        renamePrompt_.WindowHandle(),
     };
 
     for (HWND ownWindow : ignored) {
@@ -734,10 +801,12 @@ void ControllerWindow::OnTimer() {
     }
 
     TickModeSwitchForegroundRestore();
+    TickGameSession();
 
     controller_.Update();
 
     if (controller_.WasToggleComboJustActivated()) {
+        gameSession_.Stop();  // the user took over the mode switching
         const HWND restoreTarget = CaptureModeSwitchForeground();
         RECT restoreRect{};
         const bool hasRestoreRect = restoreTarget && GetWindowRect(restoreTarget, &restoreRect);
@@ -846,6 +915,14 @@ void ControllerWindow::OnTimer() {
                 suppressMouseUntilBRelease_ = true;
             }
         }
+        return;
+    }
+
+    // The launcher's rename prompt, then the launcher, own every button while open.
+    if (UpdateRenamePrompt()) {
+        return;
+    }
+    if (UpdateLauncher()) {
         return;
     }
 
@@ -977,6 +1054,12 @@ void ControllerWindow::OnTimer() {
 
     controllerShortcuts_.UpdateShouldersAndZoom(controller_);
 
+    if (launcherOpenRequested_) {
+        launcherOpenRequested_ = false;
+        OpenLauncher();
+        return;
+    }
+
     UpdateMouseButtonSuppression();
     mouse_.UpdateButtons(EffectiveLeftMouseDown(), EffectiveRightMouseDown());
 
@@ -1098,6 +1181,16 @@ void ControllerWindow::OnCommand(WPARAM wParam, LPARAM /*lParam*/) {
             OpenDonateLink();
         }
         break;
+    case kLauncherCheckId:
+        if (notify == BN_CLICKED) {
+            OnLauncherToggled();
+        }
+        break;
+    case kArtKeyBtnId:
+        if (notify == BN_CLICKED) {
+            OnArtKeyClicked();
+        }
+        break;
     case kWakeCheckId:
         if (notify == BN_CLICKED) {
             OnWakeCheckToggled();
@@ -1187,6 +1280,192 @@ void ControllerWindow::OnCombosToggled() {
     config_.SetCombosEnabled(combosChecked_);
     config_.Save();
     InvalidateRect(hwndCombosCheck_, nullptr, FALSE);
+}
+
+void ControllerWindow::OnLauncherToggled() {
+    launcherChecked_ = !launcherChecked_;
+    config_.SetLauncherEnabled(launcherChecked_);
+    config_.Save();
+    if (!launcherChecked_) {
+        launcher_.Close();
+        launcherOpenRequested_ = false;
+    }
+    InvalidateRect(hwndLauncherCheck_, nullptr, FALSE);
+}
+
+void ControllerWindow::SwitchMode(AppMode target) {
+    if (modeManager_.CurrentMode() == target) {
+        return;
+    }
+    modeManager_.TryToggle();
+    if (modeManager_.CurrentMode() != target) {
+        return;
+    }
+    modeManager_.PlayToggleSound();
+    ApplyModeForCurrent();
+    UpdateStatusText();
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void ControllerWindow::TickGameSession() {
+    gameFocus_.Poll();
+    if (gameSession_.Poll()) {
+        // The game closed: back to the sofa.
+        SwitchMode(AppMode::VirtualMouse);
+        if (config_.LauncherEnabled() && !launcher_.IsOpen()) {
+            OpenLauncher();
+        }
+    }
+    if (appSession_.Poll()) {
+        // The app's windows are closed: show the launcher again (mouse mode only,
+        // so a game the user started meanwhile isn't interrupted).
+        if (config_.LauncherEnabled() && !launcher_.IsOpen() &&
+            modeManager_.CurrentMode() == AppMode::VirtualMouse && !renamePrompt_.IsOpen()) {
+            OpenLauncher();
+        }
+    }
+}
+
+void ControllerWindow::UpdateArtKeyLabel() {
+    if (hwndArtKeyBtn_) {
+        SetWindowTextW(hwndArtKeyBtn_, config_.SteamGridDbKey().empty()
+                                           ? L"Cover art: set SteamGridDB key..."
+                                           : L"Cover art: SteamGridDB key set \x2713");
+        InvalidateRect(hwndArtKeyBtn_, nullptr, FALSE);
+    }
+}
+
+void ControllerWindow::OnArtKeyClicked() {
+    // No key yet: open the page where a free key is created (as the normal user).
+    if (config_.SteamGridDbKey().empty()) {
+        ShellLaunch::LaunchAsDesktopUser(L"https://www.steamgriddb.com/profile/preferences/api");
+    }
+    RECT monitor{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (GetMonitorInfoW(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTOPRIMARY), &info)) {
+        monitor = info.rcMonitor;
+    }
+    renamePrompt_.Open(L"SteamGridDB API key", config_.SteamGridDbKey(), monitor,
+                       [this](const std::wstring& key) {
+                           config_.SetSteamGridDbKey(key);
+                           config_.Save();
+                           launcher_.SetArtworkSettings(config_.SteamGridDbKey(), config_.GameFolders());
+                           UpdateArtKeyLabel();
+                       },
+                       L"Ctrl+V paste   Enter save   Esc cancel");
+}
+
+void ControllerWindow::OpenLauncher() {
+    mouse_.ReleaseAll();
+    controllerShortcuts_.Reset();
+    integratedKeyboard_.Close();
+    searchOverlay_.Close();
+    launcher_.Open();
+    UpdateStatusText();
+}
+
+void ControllerWindow::CloseRenamePrompt(bool confirm) {
+    integratedKeyboard_.Close();
+    renameKeyboardOpen_ = false;
+    if (confirm) {
+        renamePrompt_.Confirm();
+    } else {
+        renamePrompt_.Cancel();
+    }
+    if (launcher_.IsOpen()) {
+        SetForegroundWindow(launcher_.WindowHandle());
+        InvalidateRect(launcher_.WindowHandle(), nullptr, FALSE);
+    }
+}
+
+bool ControllerWindow::UpdateRenamePrompt() {
+    if (!renamePrompt_.IsOpen()) {
+        if (renameKeyboardOpen_) {
+            // Closed with Enter/Esc on a physical keyboard: tidy up our keyboard too.
+            renameKeyboardOpen_ = false;
+            integratedKeyboard_.Close();
+            if (launcher_.IsOpen()) {
+                SetForegroundWindow(launcher_.WindowHandle());
+                InvalidateRect(launcher_.WindowHandle(), nullptr, FALSE);
+            }
+        }
+        return false;
+    }
+    if (!launcher_.IsOpen() && !renameKeyboardOpen_) {
+        return false;  // prompt opened from the settings window: mouse/keyboard driven
+    }
+    mouse_.ReleaseAll();
+
+    // START saves, X cancels; everything else drives the on-screen keyboard.
+    if (controller_.WasButtonJustPressed(XINPUT_GAMEPAD_START)) {
+        CloseRenamePrompt(true);
+        return true;
+    }
+    if (controller_.WasButtonJustPressed(XINPUT_GAMEPAD_X)) {
+        CloseRenamePrompt(false);
+        return true;
+    }
+    if (!integratedKeyboard_.IsOpen()) {
+        integratedKeyboard_.OpenBelowWindow(renamePrompt_.WindowHandle(), renamePrompt_.EditHandle(), 12);
+        renameKeyboardOpen_ = true;
+    }
+
+    ControllerKeyboardInput keyboardInput{};
+    keyboardInput.stickX = controller_.LeftStickX();
+    keyboardInput.stickY = controller_.LeftStickY();
+    keyboardInput.rightStickX = controller_.RightStickX();
+    keyboardInput.rightStickY = controller_.RightStickY();
+    keyboardInput.navUp = controller_.WasButtonJustPressed(XINPUT_GAMEPAD_DPAD_UP);
+    keyboardInput.navDown = controller_.WasButtonJustPressed(XINPUT_GAMEPAD_DPAD_DOWN);
+    keyboardInput.navLeft = controller_.WasButtonJustPressed(XINPUT_GAMEPAD_DPAD_LEFT);
+    keyboardInput.navRight = controller_.WasButtonJustPressed(XINPUT_GAMEPAD_DPAD_RIGHT);
+    keyboardInput.select = controller_.WasButtonJustPressed(XINPUT_GAMEPAD_A);
+    keyboardInput.backspace = controller_.WasButtonJustPressed(XINPUT_GAMEPAD_B);
+    keyboardInput.space = controller_.WasButtonJustPressed(XINPUT_GAMEPAD_Y);
+    keyboardInput.cursorLeft = controller_.WasButtonJustPressed(XINPUT_GAMEPAD_LEFT_SHOULDER);
+    keyboardInput.cursorRight = controller_.WasButtonJustPressed(XINPUT_GAMEPAD_RIGHT_SHOULDER);
+    integratedKeyboard_.Update(keyboardInput);
+    return true;
+}
+
+bool ControllerWindow::UpdateLauncher() {
+    if (!launcher_.IsOpen()) {
+        return false;
+    }
+
+    mouse_.ReleaseAll();
+
+    LauncherInput input{};
+    input.stickX = controller_.LeftStickX();
+    input.stickY = controller_.LeftStickY();
+    input.up = controller_.WasButtonJustPressed(XINPUT_GAMEPAD_DPAD_UP);
+    input.down = controller_.WasButtonJustPressed(XINPUT_GAMEPAD_DPAD_DOWN);
+    input.left = controller_.WasButtonJustPressed(XINPUT_GAMEPAD_DPAD_LEFT);
+    input.right = controller_.WasButtonJustPressed(XINPUT_GAMEPAD_DPAD_RIGHT);
+    input.accept = controller_.WasButtonJustPressed(XINPUT_GAMEPAD_A);
+    input.back = controller_.WasButtonJustPressed(XINPUT_GAMEPAD_B);
+    input.menu = controller_.WasButtonJustPressed(XINPUT_GAMEPAD_START);
+    input.lbDown = controller_.IsButtonDown(XINPUT_GAMEPAD_LEFT_SHOULDER);
+    input.nextSection = controller_.WasButtonJustPressed(XINPUT_GAMEPAD_RIGHT_SHOULDER);
+    launcher_.Update(input);
+
+    if (!launcher_.IsOpen()) {
+        // Left with "hold LB": swallow that LB until released so it neither
+        // reopens the launcher nor fires the LB tap shortcut.
+        if (controller_.IsButtonDown(XINPUT_GAMEPAD_LEFT_SHOULDER)) {
+            controllerShortcuts_.SuppressLbUntilRelease();
+        }
+        // The A/B press that closed the launcher must not also click the mouse.
+        if (controller_.IsButtonDown(XINPUT_GAMEPAD_A)) {
+            suppressMouseUntilARelease_ = true;
+        }
+        if (controller_.IsButtonDown(XINPUT_GAMEPAD_B)) {
+            suppressMouseUntilBRelease_ = true;
+        }
+        UpdateStatusText();
+    }
+    return true;
 }
 
 void ControllerWindow::OpenDonateLink() {
@@ -1435,8 +1714,12 @@ void ControllerWindow::ShowTrayMenu() {
 }
 
 void ControllerWindow::ShowCommandList() {
+    // SofaControl usually runs in the background (tray), so Windows' foreground lock
+    // can refuse to activate this popup and it would open behind the current app.
+    // Making it topmost keeps it visible above other windows regardless.
     if (commandListHwnd_ && IsWindow(commandListHwnd_)) {
-        ShowWindow(commandListHwnd_, SW_SHOW);
+        SetWindowPos(commandListHwnd_, HWND_TOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
         SetForegroundWindow(commandListHwnd_);
         return;
     }
@@ -1490,7 +1773,7 @@ void ControllerWindow::ShowCommandList() {
     const int y = work.top + ((work.bottom - work.top) - winH) / 2;
 
     HWND popup = CreateWindowExW(
-        0, kCmdListClass, L"SofaControl — Command list", style,
+        WS_EX_TOPMOST, kCmdListClass, L"SofaControl — Command list", style,
         x, y, winW, winH, hwnd_, nullptr, instance_, image);
     if (!popup) {
         delete image;
@@ -1498,7 +1781,8 @@ void ControllerWindow::ShowCommandList() {
     }
     commandListHwnd_ = popup;
     EnableDarkTitleBar(popup);
-    ShowWindow(popup, SW_SHOW);
+    SetWindowPos(popup, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+    SetForegroundWindow(popup);
     UpdateWindow(popup);
 }
 
@@ -1661,7 +1945,8 @@ void ControllerWindow::OnDrawItem(const DRAWITEMSTRUCT* dis) const {
     if (dis->CtlType == ODT_BUTTON) {
         const int id = static_cast<int>(dis->CtlID);
         const bool isCheck = (id == kPreArmCheckId || id == kCombosCheckId ||
-                              id == kWakeCheckId || id == kStartupCheckId);
+                              id == kWakeCheckId || id == kStartupCheckId ||
+                              id == kLauncherCheckId);
 
         wchar_t label[128]{};
         GetWindowTextW(dis->hwndItem, label, 128);
@@ -1677,6 +1962,7 @@ void ControllerWindow::OnDrawItem(const DRAWITEMSTRUCT* dis) const {
             if (id == kCombosCheckId)  checked = combosChecked_;
             if (id == kWakeCheckId)    checked = wakeChecked_;
             if (id == kStartupCheckId) checked = startupChecked_;
+            if (id == kLauncherCheckId) checked = launcherChecked_;
 
             const int boxSize = 18;
             const int boxY = rc.top + (rc.bottom - rc.top - boxSize) / 2;

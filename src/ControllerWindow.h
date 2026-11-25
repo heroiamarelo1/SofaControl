@@ -11,6 +11,9 @@
 #include "DeviceHider.h"
 #include "IntegratedKeyboard.h"
 #include "KeyboardInput.h"
+#include "GameSession.h"
+#include "LauncherOverlay.h"
+#include "RenamePrompt.h"
 #include "ModeManager.h"
 #include "MouseInput.h"
 #include "SearchOverlay.h"
@@ -55,6 +58,8 @@ private:
     static constexpr int kPreArmCheckId = 1008;
     static constexpr int kCombosCheckId = 1009;
     static constexpr int kCoffeeBtnId = 1010;
+    static constexpr int kLauncherCheckId = 1011;
+    static constexpr int kArtKeyBtnId = 1012;
 
     // Tray.
     static constexpr UINT kTrayCallbackMsg = WM_APP + 1;
@@ -79,7 +84,7 @@ private:
 
     // Client layout (pixels). Window is sized to fit this client area exactly.
     static constexpr int kClientWidth = 720;
-    static constexpr int kClientHeight = 576;
+    static constexpr int kClientHeight = 604;
     static constexpr int kMargin = 20;
     static constexpr int kGutter = 16;
     static constexpr int kColWidth = (kClientWidth - 2 * kMargin - kGutter) / 2;  // 332
@@ -115,15 +120,16 @@ private:
 
     // Checkbox cards (two columns).
     static constexpr int kCheckCardTop = 404;
-    static constexpr int kCheckCardBottom = 500;
+    static constexpr int kCheckCardBottom = 528;
     static constexpr int kSectionTitleY = 416;
     static constexpr int kCheckRow1Y = 442;
     static constexpr int kCheckRow2Y = 470;
+    static constexpr int kCheckRow3Y = 498;
     static constexpr int kCheckHeight = 24;
     static constexpr int kCheckWidth = kColWidth - 24;  // 308
 
     // Bottom button row.
-    static constexpr int kButtonsY = 514;
+    static constexpr int kButtonsY = 542;
     static constexpr int kButtonHeight = 42;
     static constexpr int kButtonWidth = (kClientWidth - 2 * kMargin - 2 * kGutter) / 3;  // 216
 
@@ -142,6 +148,7 @@ private:
     bool combosChecked_ = true;
     bool wakeChecked_ = false;
     bool startupChecked_ = false;
+    bool launcherChecked_ = false;
 
     HWND hwndSlider_ = nullptr;
     HWND hwndModeStatus_ = nullptr;
@@ -155,6 +162,8 @@ private:
     HWND hwndCombosCheck_ = nullptr;
     HWND hwndWakeCheck_ = nullptr;
     HWND hwndStartupCheck_ = nullptr;
+    HWND hwndLauncherCheck_ = nullptr;
+    HWND hwndArtKeyBtn_ = nullptr;
     HWND hwndCommandListBtn_ = nullptr;
     HWND hwndCoffeeBtn_ = nullptr;
     HWND hwndQuitBtn_ = nullptr;
@@ -174,6 +183,13 @@ private:
     VirtualGamepad virtualGamepad_;
     IntegratedKeyboard integratedKeyboard_;
     SearchOverlay searchOverlay_;
+    LauncherOverlay launcher_;
+    RenamePrompt renamePrompt_;
+    GameSession gameSession_;  // game launched from the launcher, in game mode
+    AppWindowSession appSession_;  // app launched from the launcher
+    AppWindowSession gameFocus_;   // brings a launched game's first window to the front
+    bool renameKeyboardOpen_ = false;  // the on-screen keyboard was opened for the prompt
+    bool launcherOpenRequested_ = false;
     KeyboardInput keyboardInput_;
     AltTabSwitcher altTabSwitcher_;
     ControllerShortcuts controllerShortcuts_;
@@ -244,6 +260,18 @@ private:
     // Enable/disable the pre-arm checkbox (disabled in the Emulated 360 backend).
     void UpdatePreArmAvailability();
     void OnCombosToggled();
+    void OnLauncherToggled();
+    void OnArtKeyClicked();
+    // Switches mouse <-> game mode as if the LT+RT+B+Y combo was used.
+    void SwitchMode(AppMode target);
+    void TickGameSession();
+    void UpdateArtKeyLabel();
+    void OpenLauncher();
+    // Routes controller input to the open launcher. Returns true while it owns input.
+    bool UpdateLauncher();
+    // Routes input to the launcher's rename prompt + on-screen keyboard. Returns true while open.
+    bool UpdateRenamePrompt();
+    void CloseRenamePrompt(bool confirm);
     void OpenDonateLink();
 
     // Donation reminder (balloon at 14 / 30 / 45 days; stops after a click).

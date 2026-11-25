@@ -4,6 +4,8 @@
 
 #include <Windows.h>
 
+#include <functional>
+
 class AltTabSwitcher;
 class KeyboardInput;
 class XboxController;
@@ -13,6 +15,16 @@ public:
     explicit ControllerShortcuts(KeyboardInput& keyboardInput, AltTabSwitcher& altTabSwitcher);
 
     void Reset();
+
+    // Called when LB is held for 1 s. Return true to replace the default
+    // "show desktop" action (used by the optional launcher).
+    void SetLbHoldHandler(std::function<bool()> handler) { lbHoldHandler_ = std::move(handler); }
+
+    // Treat the currently held LB as already used: no hold action, no tap action.
+    void SuppressLbUntilRelease() {
+        lbWasDown_ = true;
+        lbShowDesktopTriggeredThisHold_ = true;
+    }
 
     // Returns true when Alt+Tab was opened this frame.
     bool UpdateLtAltTabHold(const XboxController& controller);
@@ -34,6 +46,7 @@ private:
 
     KeyboardInput& keyboardInput_;
     AltTabSwitcher& altTabSwitcher_;
+    std::function<bool()> lbHoldHandler_;
 
     ULONGLONG ltHoldStartMs_ = 0;
     bool ltAltTabTriggeredThisHold_ = false;

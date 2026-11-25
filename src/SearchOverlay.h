@@ -37,6 +37,10 @@ struct SearchIndexEntry {
 
 class SearchOverlay {
 public:
+    // Joins the index thread: a std::thread destroyed while still joinable calls
+    // std::terminate (SofaControl used to crash with 0xc0000409 on exit).
+    ~SearchOverlay();
+
     bool Initialize(HINSTANCE instance);
     void SetOwnerWindow(HWND ownerWindow);
 

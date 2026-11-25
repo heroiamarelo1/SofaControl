@@ -44,6 +44,16 @@ public:
     bool CombosEnabled() const { return combosEnabled_; }
     void SetCombosEnabled(bool value) { combosEnabled_ = value; }
 
+    // Optional TV-style launcher (hold LB to open). Off by default.
+    bool LauncherEnabled() const { return launcherEnabled_; }
+    void SetLauncherEnabled(bool value) { launcherEnabled_ = value; }
+
+    // Launcher cover art: SteamGridDB API key (empty = Steam covers only) and the
+    // folders where games are installed (semicolon-separated).
+    const std::wstring& SteamGridDbKey() const { return steamGridDbKey_; }
+    void SetSteamGridDbKey(const std::wstring& value) { steamGridDbKey_ = value; }
+    const std::wstring& GameFolders() const { return gameFolders_; }
+
     bool ShowOnNextLaunch() const { return showOnNextLaunch_; }
     void SetShowOnNextLaunch(bool value) { showOnNextLaunch_ = value; }
 
@@ -66,6 +76,9 @@ private:
     ControllerBackend backend_ = ControllerBackend::Native;
     bool preArmEnabled_ = false;
     bool combosEnabled_ = true;
+    bool launcherEnabled_ = false;
+    std::wstring steamGridDbKey_;
+    std::wstring gameFolders_ = L"C:\\Games";
     bool showOnNextLaunch_ = false;
     long long firstRunUnix_ = 0;
     int donateStage_ = 0;

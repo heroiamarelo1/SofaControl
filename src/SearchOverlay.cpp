@@ -850,6 +850,10 @@ void SearchOverlay::CheckScheduledIndexRefresh() {
     }
 }
 
+SearchOverlay::~SearchOverlay() {
+    StopSearchIndex();
+}
+
 void SearchOverlay::StopSearchIndex() {
     stopSearchIndex_ = true;
     if (searchIndexThread_.joinable()) {

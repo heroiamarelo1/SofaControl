@@ -51,6 +51,12 @@ void AppConfig::Load() {
                               : ControllerBackend::Native;
     preArmEnabled_ = GetPrivateProfileIntW(kSection, L"PreArmEnabled", 0, path.c_str()) != 0;
     combosEnabled_ = GetPrivateProfileIntW(kSection, L"CombosEnabled", 1, path.c_str()) != 0;
+    launcherEnabled_ = GetPrivateProfileIntW(kSection, L"LauncherEnabled", 0, path.c_str()) != 0;
+    wchar_t text[512]{};
+    GetPrivateProfileStringW(kSection, L"SteamGridDbKey", L"", text, 512, path.c_str());
+    steamGridDbKey_ = text;
+    GetPrivateProfileStringW(kSection, L"GameFolders", L"C:\\Games", text, 512, path.c_str());
+    gameFolders_ = text;
     showOnNextLaunch_ = GetPrivateProfileIntW(kSection, L"ShowOnNextLaunch", 0, path.c_str()) != 0;
 
     wchar_t firstRun[32]{};
@@ -78,6 +84,9 @@ void AppConfig::Save() const {
     writeInt(L"Backend", static_cast<int>(backend_));
     writeInt(L"PreArmEnabled", preArmEnabled_ ? 1 : 0);
     writeInt(L"CombosEnabled", combosEnabled_ ? 1 : 0);
+    writeInt(L"LauncherEnabled", launcherEnabled_ ? 1 : 0);
+    WritePrivateProfileStringW(kSection, L"SteamGridDbKey", steamGridDbKey_.c_str(), path.c_str());
+    WritePrivateProfileStringW(kSection, L"GameFolders", gameFolders_.c_str(), path.c_str());
     writeInt(L"ShowOnNextLaunch", showOnNextLaunch_ ? 1 : 0);
     writeInt(L"DonateStage", donateStage_);
 

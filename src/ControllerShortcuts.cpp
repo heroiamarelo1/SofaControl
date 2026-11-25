@@ -119,7 +119,9 @@ void ControllerShortcuts::UpdateShouldersAndZoom(const XboxController& controlle
     if (lbDown && lbWasDown_ && !lbShowDesktopTriggeredThisHold_) {
         const ULONGLONG now = GetTickCount64();
         if (lbHoldStartMs_ != 0 && now - lbHoldStartMs_ >= kLbShowDesktopHoldMs) {
-            keyboardInput_.ShowDesktop();
+            if (!lbHoldHandler_ || !lbHoldHandler_()) {
+                keyboardInput_.ShowDesktop();
+            }
             lbShowDesktopTriggeredThisHold_ = true;
         }
     }

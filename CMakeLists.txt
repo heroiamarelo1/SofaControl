@@ -39,6 +39,16 @@ add_executable(SofaControl WIN32
     src/AltTabSwitcher.cpp
     src/ControllerShortcuts.cpp
     src/WindowManager.cpp
+    src/LauncherOverlay.cpp
+    src/ShellLaunch.cpp
+    src/ShortcutWatcher.cpp
+    src/MiniJson.cpp
+    src/LauncherLayout.cpp
+    src/RenamePrompt.cpp
+    src/ArtworkProvider.cpp
+    src/GameClassifier.cpp
+    src/GameSession.cpp
+    src/Uninstaller.cpp
 )
 
 add_executable(SofaControlGuard
@@ -61,6 +71,14 @@ target_link_libraries(SofaControl PRIVATE
     shell32
     advapi32
     gdiplus
+    d2d1
+    dwrite
+    ole32
+    oleaut32
+    uuid
+    winhttp
+    windowscodecs
+    dbghelp
 )
 
 target_link_libraries(SofaControlGuard PRIVATE
@@ -118,3 +136,4 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/assets/command_list.png")
         COMMENT "Copying assets/command_list.png"
     )
 endif()
+
