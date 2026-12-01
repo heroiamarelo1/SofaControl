@@ -1,0 +1,236 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>SofaControl guide</title>
+<style>
+  :root {
+    --bg: #0c0e13;
+    --card: #151922;
+    --card-border: #232a38;
+    --text: #e9edf5;
+    --dim: #9aa3b5;
+    --faint: #6b7487;
+    --blue: #4e8aec;
+    --green: #1eb870;
+    --purple: #a774f2;
+    --orange: #f2a53a;
+    --teal: #2cc3c6;
+    --red: #e75a5a;
+    --gray: #8b93a6;
+    --xa: #2fb24c; --xb: #e2483d; --xx: #2b7de9; --xy: #f2b632;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1092px; background: var(--bg); }
+  body {
+    font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+    color: var(--text);
+    padding: 34px 40px 30px;
+    background:
+      radial-gradient(1200px 500px at 15% -10%, rgba(78,138,236,0.10), transparent 60%),
+      radial-gradient(900px 500px at 100% 0%, rgba(242,165,58,0.07), transparent 60%),
+      var(--bg);
+  }
+
+  /* ---------- header ---------- */
+  header { display: flex; align-items: center; gap: 22px; height: 96px; margin-bottom: 22px; }
+  .logo { width: 96px; height: 96px; border-radius: 22px; overflow: hidden; flex: none;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.07); }
+  /* app_icon.png has a black margin around its rounded tile: zoom in so only the tile shows */
+  .logo img { width: 110px; height: 110px; margin: -7px; display: block; }
+  .title { display: flex; flex-direction: column; }
+  .title h1 { font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: 50px; font-weight: 700; letter-spacing: -0.5px; line-height: 1; }
+  .title p { margin-top: 8px; font-size: 19px; color: var(--dim); letter-spacing: 3px; text-transform: uppercase; font-weight: 600; }
+  .title p b { color: var(--orange); font-weight: 600; }
+  .header-hint { margin-left: auto; display: flex; align-items: center; gap: 12px; color: var(--dim); font-size: 18px; }
+
+  /* ---------- grid ---------- */
+  .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; }
+  .col { display: flex; flex-direction: column; gap: 20px; }
+  .card {
+    background: linear-gradient(180deg, rgba(255,255,255,0.025), rgba(255,255,255,0)) , var(--card);
+    border: 1px solid var(--card-border);
+    border-radius: 16px;
+    padding: 18px 22px 16px;
+    position: relative;
+    overflow: hidden;
+  }
+  .card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 4px; background: var(--accent); }
+  .card h2 {
+    display: flex; align-items: baseline; gap: 10px;
+    font-size: 22px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase;
+    color: var(--accent); margin-bottom: 12px;
+  }
+  .card h2 small { font-size: 14px; letter-spacing: 0.5px; text-transform: none; color: var(--faint); font-weight: 500; }
+  .blue { --accent: var(--blue); --keys: 262px; } .green { --accent: var(--green); } .purple { --accent: var(--purple); --keys: 196px; }
+  .orange { --accent: var(--orange); } .teal { --accent: var(--teal); } .red { --accent: var(--red); --keys: 272px; } .gray { --accent: var(--gray); }
+
+  /* ---------- rows ---------- */
+  .row { display: grid; grid-template-columns: var(--keys, 170px) 1fr; align-items: center; min-height: 40px; padding: 3px 0; }
+  .row + .row { border-top: 1px solid rgba(255,255,255,0.045); }
+  .keys { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+  .act { font-size: 18px; line-height: 1.25; }
+  .act em { font-style: normal; color: var(--dim); font-size: 15px; display: block; margin-top: 1px; }
+  .plus { color: var(--faint); font-size: 16px; font-weight: 600; }
+  .slash { color: var(--faint); font-size: 16px; }
+  .note { font-size: 15.5px; color: var(--dim); line-height: 1.4; margin-top: 8px; }
+  .note b { color: var(--text); font-weight: 600; }
+
+  /* ---------- controller glyphs ---------- */
+  .f { /* face button */
+    width: 32px; height: 32px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 17px; color: #0c0e13;
+    box-shadow: inset 0 -2px 0 rgba(0,0,0,0.25), 0 2px 6px rgba(0,0,0,0.35);
+  }
+  .f.a { background: var(--xa); } .f.b { background: var(--xb); }
+  .f.x { background: var(--xx); } .f.y { background: var(--xy); }
+  .p { /* bumpers, triggers, menu buttons */
+    height: 30px; min-width: 44px; padding: 0 10px; border-radius: 8px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: #2a3142; border: 1px solid #3b4459; color: #f1f4fa;
+    font-weight: 700; font-size: 14.5px; letter-spacing: 0.5px;
+    box-shadow: inset 0 -2px 0 rgba(0,0,0,0.25);
+  }
+  .p.trig { border-radius: 8px 8px 12px 12px; }
+  .stick { /* thumbstick */
+    width: 32px; height: 32px; border-radius: 50%; position: relative;
+    background: radial-gradient(circle at 50% 45%, #5a6479 0 40%, #2a3142 42% 100%);
+    border: 1px solid #3b4459; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 800; color: #ffffff; text-shadow: 0 1px 2px rgba(0,0,0,0.6);
+  }
+  .dpad { width: 32px; height: 32px; position: relative; display: inline-block; }
+  .dpad::before, .dpad::after { content: ""; position: absolute; background: #2a3142; border: 1px solid #3b4459; border-radius: 4px; }
+  .dpad::before { left: 11px; top: 0; width: 10px; height: 32px; }
+  .dpad::after  { left: 0; top: 11px; width: 32px; height: 10px; }
+  .dpad i { position: absolute; width: 0; height: 0; border: 5px solid transparent; z-index: 2; }
+  .dpad.up i    { left: 11px; top: 2px;  border-bottom-color: #f1f4fa; }
+  .dpad.down i  { left: 11px; bottom: 2px; border-top-color: #f1f4fa; }
+  .dpad.left i  { top: 11px; left: 2px;  border-right-color: #f1f4fa; }
+  .dpad.right i { top: 11px; right: 2px; border-left-color: #f1f4fa; }
+  .hold { font-size: 13px; font-weight: 700; color: var(--accent); border: 1px solid currentColor; border-radius: 6px; padding: 1px 6px; margin-left: 4px; }
+  .new { font-size: 11.5px; font-weight: 800; letter-spacing: 1px; color: #0c0e13; background: var(--orange); border-radius: 5px; padding: 2px 6px; margin-left: 8px; vertical-align: 2px; }
+
+  /* ---------- settings strip ---------- */
+  .strip { margin-top: 20px; display: grid; grid-template-columns: 1fr; gap: 20px; }
+  .opts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 26px; }
+  .opt { display: flex; gap: 10px; align-items: baseline; font-size: 16.5px; line-height: 1.3; }
+  .opt::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--accent); flex: none; transform: translateY(-2px); }
+  .opt span { color: var(--dim); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo"><img src="app_icon.png" alt=""></div>
+  <div class="title">
+    <h1>SofaControl</h1>
+    <p>Controller guide <b>·</b> version 3.0</p>
+  </div>
+  <div class="header-hint"><span class="p">VIEW</span><span class="hold" style="--accent: var(--dim)">hold</span> show this guide anytime</div>
+</header>
+
+<div class="grid">
+
+  <!-- ===== column 1 ===== -->
+  <div class="col">
+    <section class="card blue">
+      <h2>Modes</h2>
+      <div class="row">
+        <div class="keys"><span class="p trig">LT</span><span class="plus">+</span><span class="p trig">RT</span><span class="plus">+</span><span class="f b">B</span><span class="plus">+</span><span class="f y">Y</span></div>
+        <div class="act">Switch Mouse mode ⇄ Game mode</div>
+      </div>
+      <p class="note"><b>Mouse mode</b> — the controller is your mouse and keyboard.<br>
+      <b>Game mode</b> — games read the controller (native or emulated Xbox 360).</p>
+      <div class="row" style="margin-top:8px">
+        <div class="keys"><span class="f a">A</span><span class="f a">A</span><span class="hold">double</span></div>
+        <div class="act">Pre-arm: show the controller to a game for 90 s<em>only when “pre-arm” is on</em></div>
+      </div>
+    </section>
+
+    <section class="card purple">
+      <h2>Media <small>hold RB · mouse mode</small></h2>
+      <div class="row"><div class="keys"><span class="p">RB</span><span class="plus">+</span><span class="dpad up"><i></i></span><span class="dpad down"><i></i></span></div><div class="act">Volume up / down</div></div>
+      <div class="row"><div class="keys"><span class="p">RB</span><span class="plus">+</span><span class="f a">A</span></div><div class="act">Play / pause</div></div>
+      <div class="row"><div class="keys"><span class="p">RB</span><span class="plus">+</span><span class="f b">B</span></div><div class="act">Mute</div></div>
+      <div class="row"><div class="keys"><span class="p">RB</span><span class="plus">+</span><span class="f x">X</span><span class="slash">/</span><span class="dpad left"><i></i></span></div><div class="act">Previous track</div></div>
+      <div class="row"><div class="keys"><span class="p">RB</span><span class="plus">+</span><span class="f y">Y</span><span class="slash">/</span><span class="dpad right"><i></i></span></div><div class="act">Next track</div></div>
+    </section>
+
+    <section class="card red">
+      <h2>System <small>any mode</small></h2>
+      <div class="row"><div class="keys"><span class="p trig">LT</span><span class="plus">+</span><span class="p trig">RT</span><span class="plus">+</span><span class="p">START</span></div><div class="act">Close the app or game<em>hold 2 s</em></div></div>
+      <div class="row"><div class="keys"><span class="p trig">LT</span><span class="plus">+</span><span class="p trig">RT</span><span class="plus">+</span><span class="p">VIEW</span></div><div class="act">Power action<em>hold 2 s · sleep or shut down, see settings</em></div></div>
+    </section>
+  </div>
+
+  <!-- ===== column 2 ===== -->
+  <div class="col">
+    <section class="card green">
+      <h2>Mouse mode</h2>
+      <div class="row"><div class="keys"><span class="stick">L</span></div><div class="act">Move the cursor</div></div>
+      <div class="row"><div class="keys"><span class="p trig">RT</span><span class="hold">hold</span></div><div class="act">Precision (slow cursor)</div></div>
+      <div class="row"><div class="keys"><span class="f a">A</span></div><div class="act">Left click</div></div>
+      <div class="row"><div class="keys"><span class="f b">B</span></div><div class="act">Right click</div></div>
+      <div class="row"><div class="keys"><span class="stick">R3</span></div><div class="act">Middle click <span class="new">NEW</span><em>browser autoscroll · open link in a new tab</em></div></div>
+      <div class="row"><div class="keys"><span class="stick">R</span></div><div class="act">Scroll up / down</div></div>
+      <div class="row"><div class="keys"><span class="p">RB</span><span class="plus">+</span><span class="stick">R</span></div><div class="act">Zoom (Ctrl + scroll)</div></div>
+      <div class="row"><div class="keys"><span class="p">LB</span><span class="slash">/</span><span class="p">RB</span></div><div class="act">Back / forward (tap)</div></div>
+      <div class="row"><div class="keys"><span class="p trig">LT</span><span class="hold">1 s</span></div><div class="act">Alt + Tab<em>D-pad ← → choose · A switch · B cancel</em></div></div>
+      <div class="row"><div class="keys"><span class="p">LB</span><span class="hold">1 s</span></div><div class="act">Show the desktop<em>or open the TV launcher, when it's on</em></div></div>
+      <div class="row"><div class="keys"><span class="f x">X</span></div><div class="act">On-screen keyboard</div></div>
+      <div class="row"><div class="keys"><span class="f y">Y</span></div><div class="act">Search files and folders</div></div>
+    </section>
+  <section class="card gray">
+    <h2>Tray</h2>
+    <div class="opts" style="grid-template-columns: 1fr">
+      <div class="opt">Click the icon <span>— open the settings window</span></div>
+      <div class="opt">Close or minimize <span>— it keeps running in the tray</span></div>
+      <div class="opt">Right-click › Quit <span>— exit SofaControl</span></div>
+    </div>
+  </section>
+  </div>
+
+  <!-- ===== column 3 ===== -->
+  <div class="col">
+    <section class="card orange">
+      <h2>TV launcher <small>optional · turn on in settings</small></h2>
+      <div class="row"><div class="keys"><span class="p">LB</span><span class="hold">1 s</span></div><div class="act">Open / exit the launcher</div></div>
+      <div class="row"><div class="keys"><span class="dpad up"><i></i></span><span class="slash">/</span><span class="stick">L</span></div><div class="act">Move between tiles</div></div>
+      <div class="row"><div class="keys"><span class="p">LB</span><span class="slash">/</span><span class="p">RB</span></div><div class="act">Previous / next section</div></div>
+      <div class="row"><div class="keys"><span class="f a">A</span></div><div class="act">Open<em>games switch to game mode and back</em></div></div>
+      <div class="row"><div class="keys"><span class="p">START</span></div><div class="act">Tile options<em>move · size · rename · folder · cover · uninstall</em></div></div>
+      <div class="row"><div class="keys"><span class="f b">B</span></div><div class="act">Back (menus and folders)</div></div>
+      <p class="note"><b>Moving a tile:</b> D-pad moves it a cell at a time · LB / RB other section · over a folder, A drops it inside · A place · B cancel</p>
+    </section>
+
+    <section class="card teal">
+      <h2>On-screen keyboard</h2>
+      <div class="row"><div class="keys"><span class="stick">L</span><span class="slash">/</span><span class="stick">R</span></div><div class="act">Pick a key<em>two cursors, one per stick</em></div></div>
+      <div class="row"><div class="keys"><span class="f a">A</span><span class="f b">B</span><span class="f y">Y</span></div><div class="act">Type · backspace · space</div></div>
+      <div class="row"><div class="keys"><span class="p">START</span></div><div class="act">Enter</div></div>
+      <div class="row"><div class="keys"><span class="p">LB</span><span class="slash">/</span><span class="p">RB</span></div><div class="act">Move the text cursor</div></div>
+      <div class="row"><div class="keys"><span class="p">?123</span><span class="p">áç</span></div><div class="act">Symbols / accented letters</div></div>
+      <div class="row"><div class="keys"><span class="f x">X</span></div><div class="act">Close the keyboard</div></div>
+    </section>
+  </div>
+</div>
+
+<div class="strip">
+  <section class="card gray">
+    <h2>Settings <small>click the tray icon</small></h2>
+    <div class="opts">
+      <div class="opt">TV launcher <span>— home screen for the TV</span></div>
+      <div class="opt">Cover art <span>— SteamGridDB key for game covers</span></div>
+      <div class="opt">XInput backend <span>— Native or Emulated 360</span></div>
+      <div class="opt">Power action <span>— for LT + RT + VIEW</span></div>
+      <div class="opt">Pre-arm <span>— double-tap A reveals the controller</span></div>
+      <div class="opt">System combos <span>— turn LT + RT combos on/off</span></div>
+      <div class="opt">Wake from sleep <span>— with the controller</span></div>
+      <div class="opt">Start with Windows</div>
+    </div>
+  </section>
+</div>
+
+</body>
+</html>
