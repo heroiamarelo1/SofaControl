@@ -21,6 +21,19 @@ A full-screen home screen for the TV, driven entirely by the controller. It's **
 * **Websites as tiles** – *START › Section › Add website*. The tile shows the site's own icon and opens in your browser.
 * **Console-style sounds** and quick animations. Sounds can be turned off from the START menu.
 
+### 📱 New: Phone remote
+
+Use your phone as a keyboard and touchpad for the PC. There's no app to install: it's a web page that SofaControl serves on your home network.
+
+1. Tick **"Phone remote (type and mouse from a phone)"** in the settings window.
+2. Scan the QR code with your phone's camera. To show it again later: **"Phone remote: show QR code"** in the settings window, **"Phone remote (QR code)"** in the tray icon's right-click menu, or *START › Section* in the TV launcher.
+
+<img src="docs/images/phone_remote.png" alt="SofaControl phone remote: Text and Mouse tabs" width="520">
+
+* **Text** – type on your phone's keyboard, or tap its 🎤 to dictate, then press **Send**. The text is typed into whatever text box is active on the PC, accents included. Tick **+ Enter** to press Enter after sending. Quick keys: Enter, Backspace, Tab and the arrows. Send stays visible while the phone keyboard is open.
+* **Mouse** – one finger moves the cursor, tap to click. Two fingers scroll, two-finger tap to right-click. The **Left / Middle / Right** buttons can be held down to drag, and there's a speed slider.
+* **Private** – it only works on your home network, and only from a phone that scanned the QR code (it carries a random pairing key). The firewall rule SofaControl adds is for private networks only, and it's removed when you turn the option off or uninstall.
+
 ### 🕹️ Features
 
 * **Two modes** – **LT + RT + B + Y** switches between **mouse mode** (the controller is your mouse and keyboard) and **game mode** (games read the controller).
@@ -34,6 +47,7 @@ A full-screen home screen for the TV, driven entirely by the controller. It's **
     * **LT + RT + START** (hold 2 s) – close the app or game in front.
     * **LT + RT + VIEW** (hold 2 s) – run the power action (sleep or shut down).
 * **Wake support** – optionally wake the PC from sleep with the controller.
+* **Phone remote** – type, dictate and use a touchpad from your phone (see above).
 * **Tray app** – runs in the system tray; click the icon to open the settings.
 
 ### 🎮 Controls
@@ -77,7 +91,7 @@ and compiles **`installer\Output\SofaControl-Setup.exe`**.
 ## Controller Guide Image
 
 `assets/command_list.png` is generated from `assets/command_list.html`. Edit
-the HTML, then render it at 1920×1092 (for example with Microsoft Edge in
+the HTML, then render it at 1920×1122 (for example with Microsoft Edge in
 headless mode) and save it over the PNG.
 
 ## TV Launcher Data
@@ -93,6 +107,7 @@ Physical Xbox controller -> SofaControl -> virtual mouse / keyboard
                               optional -> HidHide pre-arm hiding
                               optional -> ViGEmBus virtual Xbox 360
                               optional -> TV launcher (full-screen home screen)
+                              optional -> phone remote (web page on the home network)
 ```
 
 ## License
