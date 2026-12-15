@@ -1096,6 +1096,9 @@ void LauncherOverlay::PushSectionMenu(int section) {
     Menu menu;
     menu.title = s.name;
     menu.entries.push_back({L"Add website", [this, sid]() { AddWebsite(sid); }});
+    if (phoneHandler_) {
+        menu.entries.push_back({L"Phone remote (QR code)", [this]() { phoneHandler_(); }});
+    }
     menu.entries.push_back({L"New section", [this, sid, indexOf]() { NewSectionAfter(indexOf(sid)); }});
     if (!s.fixed) {
         menu.entries.push_back({L"Rename section", [this, sid]() { RequestRenameSection(sid); }});

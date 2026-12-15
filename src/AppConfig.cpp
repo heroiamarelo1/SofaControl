@@ -57,6 +57,12 @@ void AppConfig::Load() {
     steamGridDbKey_ = text;
     GetPrivateProfileStringW(kSection, L"GameFolders", L"C:\\Games", text, 512, path.c_str());
     gameFolders_ = text;
+    phoneRemoteEnabled_ = GetPrivateProfileIntW(kSection, L"PhoneRemoteEnabled", 0, path.c_str()) != 0;
+    GetPrivateProfileStringW(kSection, L"PhoneKey", L"", text, 512, path.c_str());
+    phoneKey_.clear();
+    for (const wchar_t* c = text; *c; ++c) {
+        phoneKey_.push_back(static_cast<char>(*c));  // the key is plain ASCII
+    }
     showOnNextLaunch_ = GetPrivateProfileIntW(kSection, L"ShowOnNextLaunch", 0, path.c_str()) != 0;
 
     wchar_t firstRun[32]{};
@@ -87,6 +93,9 @@ void AppConfig::Save() const {
     writeInt(L"LauncherEnabled", launcherEnabled_ ? 1 : 0);
     WritePrivateProfileStringW(kSection, L"SteamGridDbKey", steamGridDbKey_.c_str(), path.c_str());
     WritePrivateProfileStringW(kSection, L"GameFolders", gameFolders_.c_str(), path.c_str());
+    writeInt(L"PhoneRemoteEnabled", phoneRemoteEnabled_ ? 1 : 0);
+    WritePrivateProfileStringW(kSection, L"PhoneKey", std::wstring(phoneKey_.begin(), phoneKey_.end()).c_str(),
+                               path.c_str());
     writeInt(L"ShowOnNextLaunch", showOnNextLaunch_ ? 1 : 0);
     writeInt(L"DonateStage", donateStage_);
 

@@ -12,6 +12,8 @@
 #include "IntegratedKeyboard.h"
 #include "KeyboardInput.h"
 #include "GameSession.h"
+#include "PhoneQrWindow.h"
+#include "PhoneRemote.h"
 #include "LauncherOverlay.h"
 #include "RenamePrompt.h"
 #include "ModeManager.h"
@@ -60,6 +62,8 @@ private:
     static constexpr int kCoffeeBtnId = 1010;
     static constexpr int kLauncherCheckId = 1011;
     static constexpr int kArtKeyBtnId = 1012;
+    static constexpr int kPhoneCheckId = 1013;
+    static constexpr int kPhoneQrBtnId = 1014;
 
     // Tray.
     static constexpr UINT kTrayCallbackMsg = WM_APP + 1;
@@ -70,6 +74,9 @@ private:
     static constexpr int kTrayOpenCmd = 2001;
     static constexpr int kTrayCommandsCmd = 2002;
     static constexpr int kTrayQuitCmd = 2003;
+    static constexpr int kTrayPhoneCmd = 2004;
+    static constexpr UINT kPhoneConnectedMsg = WM_APP + 40;  // posted by PhoneRemote
+    static constexpr unsigned short kPhonePort = 8765;
 
     // Dark theme palette.
     static constexpr COLORREF kColBg         = RGB(16, 17, 23);
@@ -84,7 +91,7 @@ private:
 
     // Client layout (pixels). Window is sized to fit this client area exactly.
     static constexpr int kClientWidth = 720;
-    static constexpr int kClientHeight = 604;
+    static constexpr int kClientHeight = 632;
     static constexpr int kMargin = 20;
     static constexpr int kGutter = 16;
     static constexpr int kColWidth = (kClientWidth - 2 * kMargin - kGutter) / 2;  // 332
@@ -120,16 +127,17 @@ private:
 
     // Checkbox cards (two columns).
     static constexpr int kCheckCardTop = 404;
-    static constexpr int kCheckCardBottom = 528;
+    static constexpr int kCheckCardBottom = 556;
     static constexpr int kSectionTitleY = 416;
     static constexpr int kCheckRow1Y = 442;
     static constexpr int kCheckRow2Y = 470;
     static constexpr int kCheckRow3Y = 498;
+    static constexpr int kCheckRow4Y = 526;
     static constexpr int kCheckHeight = 24;
     static constexpr int kCheckWidth = kColWidth - 24;  // 308
 
     // Bottom button row.
-    static constexpr int kButtonsY = 542;
+    static constexpr int kButtonsY = 570;
     static constexpr int kButtonHeight = 42;
     static constexpr int kButtonWidth = (kClientWidth - 2 * kMargin - 2 * kGutter) / 3;  // 216
 
@@ -149,6 +157,7 @@ private:
     bool wakeChecked_ = false;
     bool startupChecked_ = false;
     bool launcherChecked_ = false;
+    bool phoneChecked_ = false;
 
     HWND hwndSlider_ = nullptr;
     HWND hwndModeStatus_ = nullptr;
@@ -164,6 +173,8 @@ private:
     HWND hwndStartupCheck_ = nullptr;
     HWND hwndLauncherCheck_ = nullptr;
     HWND hwndArtKeyBtn_ = nullptr;
+    HWND hwndPhoneCheck_ = nullptr;
+    HWND hwndPhoneQrBtn_ = nullptr;
     HWND hwndCommandListBtn_ = nullptr;
     HWND hwndCoffeeBtn_ = nullptr;
     HWND hwndQuitBtn_ = nullptr;
@@ -188,6 +199,8 @@ private:
     GameSession gameSession_;  // game launched from the launcher, in game mode
     AppWindowSession appSession_;  // app launched from the launcher
     AppWindowSession gameFocus_;   // brings a launched game's first window to the front
+    PhoneRemote phoneRemote_;      // optional: type / move the mouse from a phone
+    PhoneQrWindow phoneQr_;
     bool renameKeyboardOpen_ = false;  // the on-screen keyboard was opened for the prompt
     bool launcherOpenRequested_ = false;
     KeyboardInput keyboardInput_;
@@ -262,6 +275,10 @@ private:
     void OnCombosToggled();
     void OnLauncherToggled();
     void OnArtKeyClicked();
+    void OnPhoneToggled();
+    // Starts the phone remote if needed (enabling the option) and shows its QR code.
+    void ShowPhoneQr();
+    bool StartPhoneRemote();
     // Switches mouse <-> game mode as if the LT+RT+B+Y combo was used.
     void SwitchMode(AppMode target);
     void TickGameSession();

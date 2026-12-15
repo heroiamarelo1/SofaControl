@@ -50,6 +50,9 @@ add_executable(SofaControl WIN32
     src/GameSession.cpp
     src/Uninstaller.cpp
     src/SoundFx.cpp
+    src/PhoneRemote.cpp
+    src/PhoneQrWindow.cpp
+    third_party/qrcodegen/qrcodegen.cpp
 )
 
 add_executable(SofaControlGuard
@@ -81,6 +84,9 @@ target_link_libraries(SofaControl PRIVATE
     windowscodecs
     dbghelp
     shlwapi
+    ws2_32
+    iphlpapi
+    bcrypt
 )
 
 target_link_libraries(SofaControlGuard PRIVATE

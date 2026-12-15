@@ -59,6 +59,8 @@ public:
     // Empty when unknown.
     using LaunchHandler = std::function<void(bool isGame, const std::wstring& watchFolder)>;
     void SetLaunchHandler(LaunchHandler handler) { launchHandler_ = std::move(handler); }
+    // Shows the phone remote's QR code (START > Section > "Phone remote").
+    void SetPhoneHandler(std::function<void()> handler) { phoneHandler_ = std::move(handler); }
 
     void Open();
     void Close();
@@ -221,6 +223,7 @@ private:
     GameClassifier::Context classifier_;
     std::unordered_map<std::wstring, bool> gameVerdicts_;  // by resolved target (classifying reads files)
     LaunchHandler launchHandler_;
+    std::function<void()> phoneHandler_;
 
     // Uninstall state.
     UninstallPlan pendingPlan_;         // shown in the confirmation

@@ -346,7 +346,13 @@ LRESULT ControllerWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPAR
         }
         return 0;
 
+    case kPhoneConnectedMsg:
+        phoneQr_.Close();  // a phone opened the page: the QR code has done its job
+        return 0;
+
     case WM_DESTROY:
+        phoneRemote_.Stop();
+        phoneQr_.Close();
         KillTimer(hwnd, kTimerId);
         KillTimer(hwnd, kReminderTimerId);
         CloseCommandList();
@@ -387,6 +393,7 @@ void ControllerWindow::OnCreate(HWND hwnd) {
     wakeChecked_ = config_.WakeEnabled();
     startupChecked_ = SystemActions::IsRunAtStartup();
     launcherChecked_ = config_.LauncherEnabled();
+    phoneChecked_ = config_.PhoneRemoteEnabled();
 
     CreateChildControls(hwnd);
     AddTrayIcon();
@@ -438,6 +445,11 @@ void ControllerWindow::OnCreate(HWND hwnd) {
         renameKeyboardOpen_ = true;
     });
     launcher_.SetArtworkSettings(config_.SteamGridDbKey(), config_.GameFolders());
+    phoneQr_.Initialize(instance_);
+    launcher_.SetPhoneHandler([this]() { ShowPhoneQr(); });
+    if (config_.PhoneRemoteEnabled()) {
+        StartPhoneRemote();
+    }
     // Launching from the launcher: a game gets game mode first (so it sees the
     // controller) and its processes are watched; an app's new windows are
     // watched. Either way the launcher comes back when it closes.
@@ -589,6 +601,15 @@ void ControllerWindow::CreateChildControls(HWND hwnd) {
         hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kArtKeyBtnId)), instance_, nullptr);
     UpdateArtKeyLabel();
 
+    hwndPhoneCheck_ = CreateWindowW(
+        L"BUTTON", L"Phone remote (type and mouse from a phone)", checkStyle,
+        kCol1X + 16, kCheckRow4Y, kCheckWidth, kCheckHeight,
+        hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kPhoneCheckId)), instance_, nullptr);
+    hwndPhoneQrBtn_ = CreateWindowW(
+        L"BUTTON", L"Phone remote: show QR code", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+        kCol2X + 16, kCheckRow4Y - 2, kCheckWidth, kCheckHeight + 4,
+        hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kPhoneQrBtnId)), instance_, nullptr);
+
     // Bottom button row: Command list | Buy me a coffee | Quit.
     const DWORD btnStyle = WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW;
     hwndCommandListBtn_ = CreateWindowW(
@@ -612,7 +633,7 @@ void ControllerWindow::CreateChildControls(HWND hwnd) {
             hwndModeStatus_, hwndDriverStatus_, hwndSensitivityLabel_, hwndSlider_,
             hwndBackendLabel_, hwndBackendCombo_, hwndSelectLabel_, hwndSelectCombo_,
             hwndPreArmCheck_, hwndCombosCheck_, hwndWakeCheck_, hwndStartupCheck_,
-            hwndLauncherCheck_, hwndArtKeyBtn_, hwndCommandListBtn_, hwndCoffeeBtn_, hwndQuitBtn_};
+            hwndLauncherCheck_, hwndArtKeyBtn_, hwndPhoneCheck_, hwndPhoneQrBtn_, hwndCommandListBtn_, hwndCoffeeBtn_, hwndQuitBtn_};
         for (HWND control : controls) {
             SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(uiFont_), TRUE);
         }
@@ -1193,6 +1214,19 @@ void ControllerWindow::OnCommand(WPARAM wParam, LPARAM /*lParam*/) {
             OnArtKeyClicked();
         }
         break;
+    case kPhoneCheckId:
+        if (notify == BN_CLICKED) {
+            OnPhoneToggled();
+        }
+        break;
+    case kPhoneQrBtnId:
+        if (notify == BN_CLICKED) {
+            ShowPhoneQr();
+        }
+        break;
+    case kTrayPhoneCmd:
+        ShowPhoneQr();
+        break;
     case kWakeCheckId:
         if (notify == BN_CLICKED) {
             OnWakeCheckToggled();
@@ -1326,6 +1360,43 @@ void ControllerWindow::TickGameSession() {
             OpenLauncher();
         }
     }
+}
+
+bool ControllerWindow::StartPhoneRemote() {
+    if (config_.PhoneKey().empty()) {
+        config_.SetPhoneKey(PhoneRemote::NewKey());  // pairing secret, kept across restarts
+        config_.Save();
+    }
+    return phoneRemote_.Start(kPhonePort, config_.PhoneKey(), hwnd_, kPhoneConnectedMsg);
+}
+
+void ControllerWindow::OnPhoneToggled() {
+    phoneChecked_ = !phoneChecked_;
+    config_.SetPhoneRemoteEnabled(phoneChecked_);
+    config_.Save();
+    InvalidateRect(hwndPhoneCheck_, nullptr, FALSE);
+    if (phoneChecked_) {
+        ShowPhoneQr();
+    } else {
+        phoneQr_.Close();
+        phoneRemote_.Stop();
+        PhoneRemote::RemoveFirewallRule();
+    }
+}
+
+void ControllerWindow::ShowPhoneQr() {
+    if (!phoneChecked_) {
+        // Asked for the QR code (tray / launcher) while the option was off: turn it on.
+        phoneChecked_ = true;
+        config_.SetPhoneRemoteEnabled(true);
+        config_.Save();
+        InvalidateRect(hwndPhoneCheck_, nullptr, FALSE);
+    }
+    if (!StartPhoneRemote()) {
+        MessageBoxW(hwnd_, L"The phone remote could not start.", L"SofaControl", MB_ICONWARNING | MB_OK);
+        return;
+    }
+    phoneQr_.Show(phoneRemote_.Url());
 }
 
 void ControllerWindow::UpdateArtKeyLabel() {
@@ -1707,6 +1778,7 @@ void ControllerWindow::ShowTrayMenu() {
     }
     AppendMenuW(menu, MF_STRING, kTrayOpenCmd, L"Open SofaControl");
     AppendMenuW(menu, MF_STRING, kTrayCommandsCmd, L"Command list");
+    AppendMenuW(menu, MF_STRING, kTrayPhoneCmd, L"Phone remote (QR code)");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, kTrayQuitCmd, L"Quit");
 
@@ -1951,7 +2023,7 @@ void ControllerWindow::OnDrawItem(const DRAWITEMSTRUCT* dis) const {
         const int id = static_cast<int>(dis->CtlID);
         const bool isCheck = (id == kPreArmCheckId || id == kCombosCheckId ||
                               id == kWakeCheckId || id == kStartupCheckId ||
-                              id == kLauncherCheckId);
+                              id == kLauncherCheckId || id == kPhoneCheckId);
 
         wchar_t label[128]{};
         GetWindowTextW(dis->hwndItem, label, 128);
@@ -1968,6 +2040,7 @@ void ControllerWindow::OnDrawItem(const DRAWITEMSTRUCT* dis) const {
             if (id == kWakeCheckId)    checked = wakeChecked_;
             if (id == kStartupCheckId) checked = startupChecked_;
             if (id == kLauncherCheckId) checked = launcherChecked_;
+            if (id == kPhoneCheckId) checked = phoneChecked_;
 
             const int boxSize = 18;
             const int boxY = rc.top + (rc.bottom - rc.top - boxSize) / 2;

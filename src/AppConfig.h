@@ -54,6 +54,12 @@ public:
     void SetSteamGridDbKey(const std::wstring& value) { steamGridDbKey_ = value; }
     const std::wstring& GameFolders() const { return gameFolders_; }
 
+    // Phone remote (web page on the home network). The key is the pairing secret in the QR code.
+    bool PhoneRemoteEnabled() const { return phoneRemoteEnabled_; }
+    void SetPhoneRemoteEnabled(bool value) { phoneRemoteEnabled_ = value; }
+    const std::string& PhoneKey() const { return phoneKey_; }
+    void SetPhoneKey(const std::string& value) { phoneKey_ = value; }
+
     bool ShowOnNextLaunch() const { return showOnNextLaunch_; }
     void SetShowOnNextLaunch(bool value) { showOnNextLaunch_ = value; }
 
@@ -79,6 +85,8 @@ private:
     bool launcherEnabled_ = false;
     std::wstring steamGridDbKey_;
     std::wstring gameFolders_ = L"C:\\Games";
+    bool phoneRemoteEnabled_ = false;
+    std::string phoneKey_;
     bool showOnNextLaunch_ = false;
     long long firstRunUnix_ = 0;
     int donateStage_ = 0;

@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- interactive-widget=resizes-content: when the phone keyboard opens, the page shrinks
+     to the visible area instead of being covered, so Send stays on screen. -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#0f1117">
+<title>SofaControl remote</title>
+<style>
+  :root {
+    --bg: #0f1117; --card: #181c26; --border: #2a3142; --text: #e9edf5; --dim: #96a0b4;
+    --accent: #4e8aec; --green: #1eb870; --red: #e45656; --pad: #141823;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  button, textarea, input { font-family: inherit; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); overflow: hidden;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  html { height: 100%; }
+  /* The visible height: 100dvh follows the keyboard; --app-height (set from
+     visualViewport in the script) covers browsers that don't resize the layout. */
+  body { height: 100dvh; height: var(--app-height, 100dvh); display: flex; flex-direction: column;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+
+  /* Keyboard open: give the space to the text box and keep Send + keys visible. */
+  body.compact header { padding: 8px 16px 6px; }
+  body.compact header h1 { font-size: 16px; }
+  body.compact nav { padding-bottom: 8px; }
+  body.compact nav button { padding: 8px; font-size: 14px; }
+  body.compact .panel { gap: 8px; }
+  body.compact .hint { display: none; }
+  body.compact .send { padding: 12px; }
+  body.compact .key { padding: 10px 0; }
+  body.compact main { padding-bottom: 8px; }
+
+  header { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; }
+  header h1 { font-size: 19px; margin: 0; font-weight: 700; }
+  .status { margin-left: auto; display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--dim); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--red); }
+  .dot.on { background: var(--green); box-shadow: 0 0 8px var(--green); }
+
+  nav { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 16px 12px; }
+  nav button { padding: 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--card);
+    color: var(--dim); font-size: 16px; font-weight: 600; }
+  nav button.active { color: #fff; border-color: var(--accent); background: #1d2b45; }
+
+  main { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 0 16px 16px; }
+  .panel { display: none; flex: 1; flex-direction: column; gap: 12px; min-height: 0; }
+  .panel.active { display: flex; }
+
+  textarea { flex: 1 1 auto; min-height: 60px; width: 100%; resize: none; padding: 14px; border-radius: 14px;
+    border: 1px solid var(--border); background: var(--card); color: var(--text); font-size: 18px; line-height: 1.4; }
+  textarea:focus { outline: none; border-color: var(--accent); }
+  .hint { font-size: 13.5px; color: var(--dim); margin: -4px 2px 0; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .send { flex: 1; padding: 16px; border: 0; border-radius: 14px; background: var(--accent); color: #fff;
+    font-size: 18px; font-weight: 700; }
+  .send:active { filter: brightness(1.15); }
+  label.check { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--dim); white-space: nowrap; }
+  label.check input { width: 20px; height: 20px; accent-color: var(--accent); }
+  .keys { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+  .key { padding: 13px 0; border-radius: 12px; border: 1px solid var(--border); background: var(--card);
+    color: var(--text); font-size: 15px; font-weight: 600; }
+  .key:active, .mb.down { background: #26324a; border-color: var(--accent); }
+
+  .touchpad { flex: 1; min-height: 220px; border-radius: 18px; border: 1px solid var(--border);
+    background: radial-gradient(circle at 50% 40%, #1a2030, var(--pad)); touch-action: none; position: relative;
+    display: flex; align-items: center; justify-content: center; text-align: center; color: #5d6780; font-size: 14px; line-height: 1.6; }
+  .touchpad.touching { border-color: var(--accent); }
+  .mouse-buttons { display: grid; grid-template-columns: 2fr 1fr 2fr; gap: 8px; }
+  .mb { padding: 20px 0; border-radius: 14px; border: 1px solid var(--border); background: var(--card);
+    color: var(--text); font-size: 15px; font-weight: 600; touch-action: none; user-select: none; }
+  .speed { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--dim); }
+  .speed input { flex: 1; accent-color: var(--accent); }
+
+  .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); opacity: 0;
+    background: #22304a; color: #fff; padding: 10px 18px; border-radius: 20px; font-size: 15px; transition: .2s; pointer-events: none; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .error { margin: 40px 20px; text-align: center; color: var(--dim); line-height: 1.6; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🛋️ SofaControl</h1>
+  <div class="status"><span id="statusText">Connecting…</span><span class="dot" id="dot"></span></div>
+</header>
+
+<nav>
+  <button id="tabText" class="active">⌨️ Text</button>
+  <button id="tabMouse">🖱️ Mouse</button>
+</nav>
+
+<main>
+  <!-- ======== text ======== -->
+  <section class="panel active" id="panelText">
+    <textarea id="text" placeholder="Type here, or tap the 🎤 on your phone's keyboard to dictate. Press Send to type it on the PC." autocomplete="off"></textarea>
+    <div class="row">
+      <button class="send" id="send">Send</button>
+      <label class="check"><input type="checkbox" id="enterAfter"> + Enter</label>
+    </div>
+    <div class="keys">
+      <button class="key" data-key="enter">Enter</button>
+      <button class="key" data-key="backspace">⌫</button>
+      <button class="key" data-key="tab">Tab</button>
+      <button class="key" data-key="left">←</button>
+      <button class="key" data-key="right">→</button>
+    </div>
+    <p class="hint">Text goes to whatever text box is active on the PC.</p>
+  </section>
+
+  <!-- ======== mouse ======== -->
+  <section class="panel" id="panelMouse">
+    <div class="touchpad" id="pad">One finger: move · tap: click<br>Two fingers: scroll · tap: right-click</div>
+    <div class="mouse-buttons">
+      <button class="mb" data-button="l">Left</button>
+      <button class="mb" data-button="m">Middle</button>
+      <button class="mb" data-button="r">Right</button>
+    </div>
+    <div class="speed">Speed <input type="range" id="speed" min="0.5" max="4" step="0.1" value="1.6"></div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const key = new URLSearchParams(location.search).get('k') || '';
+  const dot = document.getElementById('dot');
+  const statusText = document.getElementById('statusText');
+  const toastEl = document.getElementById('toast');
+  let ws = null;
+  let retry = 0;
+
+  // ---------- fit the visible screen (keyboard open or closed) ----------
+  // Some Android browsers overlay the keyboard instead of resizing the page:
+  // size the page to the visual viewport ourselves, and switch to a compact
+  // layout while the keyboard takes a big part of the screen.
+  const fullHeight = { value: window.innerHeight };
+  function fitViewport() {
+    const vv = window.visualViewport;
+    const height = vv ? vv.height : window.innerHeight;
+    if (height > fullHeight.value) fullHeight.value = height;  // keyboard closed: remember the full size
+    document.body.style.setProperty('--app-height', `${Math.round(height)}px`);
+    document.body.classList.toggle('compact', height < fullHeight.value * 0.75);
+    window.scrollTo(0, 0);  // the browser may have scrolled the page to show the text box
+  }
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', fitViewport);
+    window.visualViewport.addEventListener('scroll', () => window.scrollTo(0, 0));
+  }
+  window.addEventListener('resize', fitViewport);
+  window.addEventListener('orientationchange', () => { fullHeight.value = 0; setTimeout(fitViewport, 300); });
+  fitViewport();
+
+  function toast(message) {
+    toastEl.textContent = message;
+    toastEl.classList.add('show');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => toastEl.classList.remove('show'), 1400);
+  }
+
+  function setConnected(on) {
+    dot.classList.toggle('on', on);
+    statusText.textContent = on ? 'Connected' : 'Reconnecting…';
+  }
+
+  function connect() {
+    ws = new WebSocket(`ws://${location.host}/ws?k=${encodeURIComponent(key)}`);
+    ws.onopen = () => { retry = 0; setConnected(true); };
+    ws.onclose = () => {
+      setConnected(false);
+      retry = Math.min(retry + 1, 5);
+      setTimeout(connect, 500 * retry);  // back off: 0.5 s .. 2.5 s
+    };
+    ws.onerror = () => ws.close();
+  }
+
+  function send(message) {
+    if (ws && ws.readyState === WebSocket.OPEN) { ws.send(message); return true; }
+    toast('Not connected');
+    return false;
+  }
+
+  // ---------- tabs ----------
+  const tabs = { Text: document.getElementById('tabText'), Mouse: document.getElementById('tabMouse') };
+  function showTab(name) {
+    for (const [n, button] of Object.entries(tabs)) {
+      button.classList.toggle('active', n === name);
+      document.getElementById('panel' + n).classList.toggle('active', n === name);
+    }
+    try { localStorage.setItem('tab', name); } catch (e) {}
+  }
+  tabs.Text.onclick = () => showTab('Text');
+  tabs.Mouse.onclick = () => { document.activeElement.blur(); showTab('Mouse'); };
+  try { if (localStorage.getItem('tab') === 'Mouse') showTab('Mouse'); } catch (e) {}
+
+  // ---------- text ----------
+  const text = document.getElementById('text');
+  const enterAfter = document.getElementById('enterAfter');
+  try { enterAfter.checked = localStorage.getItem('enterAfter') === '1'; } catch (e) {}
+  enterAfter.onchange = () => { try { localStorage.setItem('enterAfter', enterAfter.checked ? '1' : '0'); } catch (e) {} };
+
+  document.getElementById('send').onclick = () => {
+    const value = text.value;
+    if (!value) { toast('Nothing to send'); return; }
+    if (send('t ' + value)) {
+      if (enterAfter.checked) send('k enter');
+      text.value = '';
+      toast('Sent');
+    }
+  };
+  for (const button of document.querySelectorAll('.key')) {
+    button.onclick = () => send('k ' + button.dataset.key);
+  }
+
+  // ---------- touchpad ----------
+  const pad = document.getElementById('pad');
+  const speed = document.getElementById('speed');
+  try { const saved = localStorage.getItem('speed'); if (saved) speed.value = saved; } catch (e) {}
+  speed.oninput = () => { try { localStorage.setItem('speed', speed.value); } catch (e) {} };
+
+  let lastX = 0, lastY = 0, lastT = 0, startT = 0, moved = 0, maxFingers = 0;
+  let pendingX = 0, pendingY = 0, pendingScroll = 0, frameQueued = false;
+
+  function flush() {
+    frameQueued = false;
+    if (pendingX || pendingY) {
+      send(`m ${pendingX.toFixed(2)} ${pendingY.toFixed(2)}`);
+      pendingX = pendingY = 0;
+    }
+    if (Math.abs(pendingScroll) >= 1) {
+      const units = Math.trunc(pendingScroll);
+      send(`s ${units}`);
+      pendingScroll -= units;
+    }
+  }
+  function queue() { if (!frameQueued) { frameQueued = true; requestAnimationFrame(flush); } }
+
+  function centroid(touches) {
+    let x = 0, y = 0;
+    for (const t of touches) { x += t.clientX; y += t.clientY; }
+    return [x / touches.length, y / touches.length];
+  }
+
+  pad.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    pad.classList.add('touching');
+    if (e.touches.length === 1) { startT = performance.now(); moved = 0; maxFingers = 0; }
+    maxFingers = Math.max(maxFingers, e.touches.length);
+    [lastX, lastY] = centroid(e.touches);
+    lastT = performance.now();
+  }, { passive: false });
+
+  pad.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const [x, y] = centroid(e.touches);
+    const now = performance.now();
+    const dx = x - lastX, dy = y - lastY;
+    const dt = Math.max(1, now - lastT);
+    lastX = x; lastY = y; lastT = now;
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (e.touches.length >= 2) {
+      pendingScroll += -dy * 4;  // natural scrolling: fingers up = page down
+    } else {
+      // pointer acceleration: slow moves are precise, fast flicks cross the screen
+      const velocity = Math.hypot(dx, dy) / dt;  // px per ms
+      const gain = parseFloat(speed.value) * (1 + Math.min(velocity, 3) * 1.2);
+      pendingX += dx * gain;
+      pendingY += dy * gain;
+    }
+    queue();
+  }, { passive: false });
+
+  pad.addEventListener('touchend', (e) => {
+    e.preventDefault();
+    if (e.touches.length > 0) { [lastX, lastY] = centroid(e.touches); return; }
+    pad.classList.remove('touching');
+    const quick = performance.now() - startT < 250 && moved < 12;
+    if (quick) send(maxFingers >= 2 ? 'c r' : 'c l');
+  }, { passive: false });
+  pad.addEventListener('touchcancel', () => pad.classList.remove('touching'));
+
+  // Hold-able mouse buttons (press and drag with the touchpad).
+  for (const button of document.querySelectorAll('.mb')) {
+    const b = button.dataset.button;
+    let down = false;
+    const release = () => { if (down) { down = false; button.classList.remove('down'); send('u ' + b); } };
+    button.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      button.setPointerCapture(e.pointerId);
+      down = true; button.classList.add('down'); send('d ' + b);
+    });
+    button.addEventListener('pointerup', release);
+    button.addEventListener('pointercancel', release);
+    button.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  if (!key) {
+    document.querySelector('main').innerHTML =
+      '<p class="error">Open this page from the QR code in SofaControl<br>(settings window › Phone remote).</p>';
+    return;
+  }
+  connect();
+})();
+</script>
+</body>
+</html>

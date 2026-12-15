@@ -249,10 +249,24 @@ begin
   end;
 end;
 
+procedure DeletePhoneRemoteFirewallRule();
+var
+  ResultCode: Integer;
+begin
+  Exec(
+    ExpandConstant('{sys}\netsh.exe'),
+    'advfirewall firewall delete rule name="SofaControl Phone Remote"',
+    '',
+    SW_HIDE,
+    ewWaitUntilTerminated,
+    ResultCode);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
   begin
+    DeletePhoneRemoteFirewallRule();
     DeleteGuardService();
     DeleteStartupTask();
     DeleteLegacyStartupRegistry();
