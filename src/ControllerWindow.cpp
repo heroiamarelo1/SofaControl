@@ -855,7 +855,10 @@ void ControllerWindow::OnTimer() {
     // System combos work in every mode (so a game can be closed while playing).
     const bool systemComboEngaged = HandleSystemCombos();
 
+    // The guide is a mouse-mode thing: in game mode VIEW belongs to the game
+    // (maps, scoreboards...), so it must not pop the guide over it.
     const bool commandListHeld =
+        modeManager_.CurrentMode() != AppMode::Passthrough &&
         controller_.IsButtonDown(XINPUT_GAMEPAD_BACK) &&
         !controller_.IsLeftTriggerHeld() &&
         !controller_.IsRightTriggerHeld();

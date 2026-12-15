@@ -52,7 +52,7 @@ Use your phone as a keyboard and touchpad for the PC. There's no app to install:
 
 ### 🎮 Controls
 
-Hold **VIEW** at any time to see this guide on screen:
+In mouse mode, hold **VIEW** to see this guide on screen (in game mode the button stays with the game):
 
 ![SofaControl controller guide](assets/command_list.png)
 
