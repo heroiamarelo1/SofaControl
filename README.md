@@ -1,10 +1,20 @@
 # SofaControl 🎮
 
-Turn your Xbox controller into a mouse and keyboard for your living-room PC. *Around the world, around the world...* no more clutter on the couch.
+**Turn your Windows PC into a couch-friendly gaming setup — using just your Xbox controller.**
 
-**[⬇️ Download the latest version](https://github.com/heroiamarelo1/SofaControl/releases/latest)** — run `SofaControl-Setup.exe`.
+Want to launch Steam and non-Steam games, browse Windows, type, switch apps or control your media from the sofa? SofaControl brings a TV-friendly launcher, mouse and keyboard controls and gaming mode together in one free, open-source app.
+
+[**Download SofaControl for Windows**](https://github.com/heroiamarelo1/SofaControl/releases/latest/download/SofaControl-Setup.exe) · [Release notes](https://github.com/heroiamarelo1/SofaControl/releases/latest) · [Report a bug or suggest a feature](https://github.com/heroiamarelo1/SofaControl/issues)
 
 ![SofaControl TV launcher](docs/images/launcher.jpg)
+
+## Get started
+
+1. Download and run `SofaControl-Setup.exe` (Windows x64; the installer requires administrator access and bundles the optional controller drivers).
+2. Connect an Xbox controller and start SofaControl from the Start menu or desktop.
+3. Switch between mouse and game mode with **LT + RT + B + Y**. Enable the optional TV launcher in Settings and hold **LB** for one second to open it.
+
+**What makes it useful:** control the whole desktop, launch games from different stores, use an on-screen keyboard, adjust media volume and return to the launcher when a game closes — no need to reach for your mouse for every little task.
 
 ---
 
@@ -21,7 +31,9 @@ A full-screen home screen for the TV, driven entirely by the controller. It's **
 * **Websites as tiles** – *START › Section › Add website*. The tile shows the site's own icon and opens in your browser.
 * **Console-style sounds** and quick animations. Sounds can be turned off from the START menu.
 
-### 📱 New: Phone remote
+### 📱 Phone remote (in development)
+
+> The phone remote is available in the current source on the main branch; it is not included in the 3.0 installer yet.
 
 Use your phone as a keyboard and touchpad for the PC. There's no app to install: it's a web page that SofaControl serves on your home network.
 
@@ -47,7 +59,7 @@ Use your phone as a keyboard and touchpad for the PC. There's no app to install:
     * **LT + RT + START** (hold 2 s) – close the app or game in front.
     * **LT + RT + VIEW** (hold 2 s) – run the power action (sleep or shut down).
 * **Wake support** – optionally wake the PC from sleep with the controller.
-* **Phone remote** – type, dictate and use a touchpad from your phone (see above).
+* **Phone remote (development branch)** – type, dictate and use a touchpad from your phone (see above).
 * **Tray app** – runs in the system tray; click the icon to open the settings.
 
 ### 🎮 Controls
