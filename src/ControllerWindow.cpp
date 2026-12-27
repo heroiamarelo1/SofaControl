@@ -3,6 +3,7 @@
 #include "ShellLaunch.h"
 #include "SystemActions.h"
 #include "resource.h"
+#include "../third_party/qrcodegen/qrcodegen.hpp"
 
 #include <commctrl.h>
 #include <shellapi.h>
@@ -13,6 +14,8 @@
 #include <cstdlib>
 #include <ctime>
 #include <string>
+#include <memory>
+#include <optional>
 
 namespace {
 // Load the embedded application icon at the requested size, falling back to the
@@ -80,13 +83,66 @@ namespace {
 
 constexpr wchar_t kCmdListClass[] = L"SofaControlCmdList";
 
+struct CmdListContent {
+    std::unique_ptr<Gdiplus::Image> image;
+    std::optional<qrcodegen::QrCode> qr;
+    bool phoneEnabled = false;
+    int headerHeight = 0;
+};
+
+void PaintCommandListHeader(HDC dc, const RECT& client, const CmdListContent& content) {
+    const int h = content.headerHeight;
+    const int pad = (std::min)(24, h / 8);
+    RECT header{0, 0, client.right, h};
+    HBRUSH bg = CreateSolidBrush(RGB(22, 24, 32));
+    FillRect(dc, &header, bg);
+    DeleteObject(bg);
+    const int boxSize = (std::min)(h - 2 * pad, static_cast<int>(client.right) / 3);
+    const int left = client.right - pad - boxSize;
+    const int top = (h - boxSize) / 2;
+    if (content.qr && boxSize > 0) {
+        RECT box{left, top, left + boxSize, top + boxSize};
+        FillRect(dc, &box, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+        const int size = content.qr->getSize();
+        const int module = boxSize / (size + 8);  // integer pixels + four-module quiet zone
+        const int offset = (boxSize - module * size) / 2;
+        if (module > 0) {
+            for (int y = 0; y < size; ++y) {
+                for (int x = 0; x < size; ++x) {
+                    if (!content.qr->getModule(x, y)) continue;
+                    RECT cell{left + offset + x * module, top + offset + y * module,
+                              left + offset + (x + 1) * module, top + offset + (y + 1) * module};
+                    FillRect(dc, &cell, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+                }
+            }
+        }
+    }
+    const int textRight = content.qr ? left - pad : client.right - pad;
+    const int titleSize = (std::min)(32, (std::max)(16, h / 7));
+    const int textSize = (std::min)(23, (std::max)(13, h / 10));
+    HFONT title = MakeCalibri(-titleSize, FW_BOLD);
+    HFONT body = MakeCalibri(-textSize, FW_NORMAL);
+    HGDIOBJ oldFont = SelectObject(dc, title);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, RGB(232, 236, 244));
+    RECT titleRect{pad, pad, textRight, pad + titleSize + 8};
+    DrawTextW(dc, L"Phone remote", -1, &titleRect, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+    SelectObject(dc, body);
+    SetTextColor(dc, RGB(170, 183, 208));
+    RECT bodyRect{pad, titleRect.bottom + 5, textRight, h - pad};
+    const wchar_t* text = content.qr
+        ? L"Scan the QR code with your phone's camera.\nConnect to the same Wi-Fi as this PC to type and use the touchpad.\nKeep this pairing code private."
+        : content.phoneEnabled
+            ? L"Phone remote is unavailable. Check your private Wi-Fi connection and try again."
+            : L"Phone remote is off. Hold VIEW and press Y to enable it and display the QR code. You can turn it off in Settings.";
+    DrawTextW(dc, text, -1, &bodyRect, DT_LEFT | DT_WORDBREAK);
+    SelectObject(dc, oldFont);
+    DeleteObject(body);
+    DeleteObject(title);
+}
+
 LRESULT CALLBACK CmdListProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
-    case WM_CREATE: {
-        const auto* cs = reinterpret_cast<CREATESTRUCT*>(lParam);
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
-        return 0;
-    }
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT: {
@@ -103,12 +159,16 @@ LRESULT CALLBACK CmdListProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         FillRect(mem, &rc, bg);
         DeleteObject(bg);
 
-        auto* image = reinterpret_cast<Gdiplus::Image*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-        if (image) {
-            Gdiplus::Graphics g(mem);
-            g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
-            g.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
-            g.DrawImage(image, 0, 0, rc.right, rc.bottom);
+        auto* content = reinterpret_cast<CmdListContent*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        if (content && content->image) {
+            {
+                Gdiplus::Graphics g(mem);
+                g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+                g.SetSmoothingMode(Gdiplus::SmoothingModeHighQuality);
+                g.DrawImage(content->image.get(), 0, content->headerHeight,
+                            rc.right, rc.bottom - content->headerHeight);
+            }
+            PaintCommandListHeader(mem, rc, *content);
         }
 
         BitBlt(hdc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
@@ -143,8 +203,8 @@ LRESULT CALLBACK CmdListProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) 
         }
         return DefWindowProcW(hwnd, msg, wParam, lParam);
     case WM_NCDESTROY: {
-        auto* image = reinterpret_cast<Gdiplus::Image*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-        delete image;
+        auto* content = reinterpret_cast<CmdListContent*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        delete content;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         return 0;
     }
@@ -863,6 +923,15 @@ void ControllerWindow::OnTimer() {
         !controller_.IsLeftTriggerHeld() &&
         !controller_.IsRightTriggerHeld();
     if (commandListHeld) {
+        // Explicit opt-in; merely opening the guide never starts a disabled remote.
+        if (!phoneChecked_ && controller_.WasButtonJustPressed(XINPUT_GAMEPAD_Y)) {
+            phoneChecked_ = true;
+            config_.SetPhoneRemoteEnabled(true);
+            config_.Save();
+            InvalidateRect(hwndPhoneCheck_, nullptr, FALSE);
+            CloseCommandList();
+            commandListHeldOpen_ = false;
+        }
         if (commandListHwnd_ && !IsWindow(commandListHwnd_)) {
             commandListHwnd_ = nullptr;
             commandListHeldOpen_ = false;
@@ -1808,27 +1877,47 @@ void ControllerWindow::ShowCommandList() {
     const std::wstring imgPath = AssetPath(L"assets\\command_list.png");
 
     // Load the infographic; fall back to a short text box if it's missing.
-    auto* image = Gdiplus::Image::FromFile(imgPath.c_str());
-    if (!image || image->GetLastStatus() != Gdiplus::Ok) {
-        delete image;
+    auto content = std::make_unique<CmdListContent>();
+    content->image.reset(Gdiplus::Image::FromFile(imgPath.c_str()));
+    if (!content->image || content->image->GetLastStatus() != Gdiplus::Ok) {
         MessageBoxW(hwnd_,
             L"Command list image not found (assets\\command_list.png).",
             L"SofaControl — Command list", MB_ICONWARNING | MB_OK);
         return;
     }
 
-    const int imgW = static_cast<int>(image->GetWidth());
-    const int imgH = static_cast<int>(image->GetHeight());
+    const int imgW = static_cast<int>(content->image->GetWidth());
+    const int imgH = static_cast<int>(content->image->GetHeight());
+    content->phoneEnabled = phoneChecked_;
+    if (phoneChecked_ && StartPhoneRemote() && PhoneRemote::LocalIPv4() != L"127.0.0.1") {
+        const std::wstring url = phoneRemote_.Url();
+        std::string ascii;
+        ascii.reserve(url.size());
+        for (const wchar_t ch : url) ascii.push_back(static_cast<char>(ch));  // LAN URL is ASCII
+        try {
+            content->qr = qrcodegen::QrCode::encodeText(ascii.c_str(), qrcodegen::QrCode::Ecc::MEDIUM);
+        } catch (...) {
+            // A failed encoding should not prevent the controller guide opening.
+        }
+    }
 
     // Scale to fit ~92% of the work area while keeping the aspect ratio.
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
     RECT work{};
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    if (GetMonitorInfoW(MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY), &monitor)) {
+        work = monitor.rcWork;
+    } else {
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    }
     const int maxW = static_cast<int>((work.right - work.left) * 0.92);
     const int maxH = static_cast<int>((work.bottom - work.top) * 0.92);
-    double scale = (std::min)(static_cast<double>(maxW) / imgW, static_cast<double>(maxH) / imgH);
+    content->headerHeight = (std::min)(320, maxH / 4);
+    double scale = (std::min)(static_cast<double>(maxW) / imgW,
+                              static_cast<double>(maxH - content->headerHeight) / imgH);
     if (scale > 1.0) scale = 1.0;
     const int clientW = static_cast<int>(imgW * scale);
-    const int clientH = static_cast<int>(imgH * scale);
+    const int clientH = static_cast<int>(imgH * scale) + content->headerHeight;
 
     static bool registered = false;
     if (!registered) {
@@ -1854,11 +1943,11 @@ void ControllerWindow::ShowCommandList() {
 
     HWND popup = CreateWindowExW(
         WS_EX_TOPMOST, kCmdListClass, L"SofaControl — Command list", style,
-        x, y, winW, winH, hwnd_, nullptr, instance_, image);
+        x, y, winW, winH, hwnd_, nullptr, instance_, nullptr);
     if (!popup) {
-        delete image;
         return;
     }
+    SetWindowLongPtrW(popup, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(content.release()));
     commandListHwnd_ = popup;
     EnableDarkTitleBar(popup);
     SetWindowPos(popup, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
