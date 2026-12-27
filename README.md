@@ -31,9 +31,9 @@ A full-screen home screen for the TV, driven entirely by the controller. It's **
 * **Websites as tiles** – *START › Section › Add website*. The tile shows the site's own icon and opens in your browser.
 * **Console-style sounds** and quick animations. Sounds can be turned off from the START menu.
 
-### 📱 Phone remote (in development)
+### 📱 Phone remote
 
-> The phone remote is available in the current source on the main branch; it is not included in the 3.0 installer yet.
+**Quick access:** in mouse mode, hold **VIEW** to open the command list. The QR code is at the top. If the phone remote is off, keep VIEW held and press **Y** to enable it.
 
 Use your phone as a keyboard and touchpad for the PC. There's no app to install: it's a web page that SofaControl serves on your home network.
 
@@ -59,7 +59,7 @@ Use your phone as a keyboard and touchpad for the PC. There's no app to install:
     * **LT + RT + START** (hold 2 s) – close the app or game in front.
     * **LT + RT + VIEW** (hold 2 s) – run the power action (sleep or shut down).
 * **Wake support** – optionally wake the PC from sleep with the controller.
-* **Phone remote (development branch)** – type, dictate and use a touchpad from your phone (see above).
+* **Phone remote** – type, dictate and use a touchpad from your phone (see above).
 * **Tray app** – runs in the system tray; click the icon to open the settings.
 
 ### 🎮 Controls
